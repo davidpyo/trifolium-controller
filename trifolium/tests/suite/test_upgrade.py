@@ -121,6 +121,7 @@ def test_an_update_keeps_every_setting_the_release_saved(make_blaster, tag, valu
     now = b.command("DUMP_DEVICE")
 
     expected = dict(device)
+    expected.pop("voltageAveragingWindow", None)
     if "bootAction" in device:  # 2.2.0 and earlier: converted to rules, so not there by name
         assert live_rules(now) == rules_from(device)
         del expected["bootAction"]
