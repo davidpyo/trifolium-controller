@@ -92,7 +92,7 @@ The **RPM capture** page takes you through it in three steps:
 2. Rev the blaster. Each rev records a capture; the blaster then prints it and restarts, and the console reconnects. On firmware 2.3.0 and later you can also rev it from the page: hold **Hold to rev**, with the motors to spin ticked. It revs only while the button is held down. Letting go, moving off the button, switching to another window or tab, or the connection dropping all stop it within a third of a second. It is off while the blaster's menu is open or it is in SAFE, and there is no fire button: a dart only goes if you pull the trigger yourself, and not at all with some motors unticked.
 3. The capture charts by itself as the console reconnects, from any page, and the newest one if the log holds several. **Take from device log** reads it again. You can also open a `.csv` file, paste one in, or drop one on the page.
 
-Flywheel RPM and pack voltage go on separate axes, so a 300 mV sag under load is visible rather than a flat line against a 16 V rail, and the horizontal axis is real milliseconds rather than sample numbers.
+Flywheel RPM and pack voltage go on separate axes, so a 300 mV sag under load is visible rather than a flat line against a 16 V rail, and the horizontal axis is real milliseconds rather than sample numbers. A second chart underneath holds each motor's throttle and, with a **Current ADC Pin** wired, the ESC's current-sense output in mV. A motor's commanded lines (target, throttle) are its colour at half strength.
 
 The table underneath reports, per motor, the target, the time it took to reach it, and how far past it the motor went.
 
