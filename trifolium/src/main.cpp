@@ -2357,7 +2357,7 @@ void resetFWControl()
     {
         if (motorsEnabled[i])
         {
-            motorArr[i].resetControl(deviceSettings.flywheelControl);
+            motorArr[i].resetControl(deviceSettings.flywheelControl, deviceSettings.EMAFilter);
         }
     }
 }
