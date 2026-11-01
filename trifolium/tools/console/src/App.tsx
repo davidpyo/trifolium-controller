@@ -18,7 +18,14 @@ import {
 import { needsPresetPicker } from "./schema/wiring";
 import { diagramForBoardId } from "./schema/wiringDiagrams";
 import { buildPatch, getByKey, setByKey } from "./schema/keyPath";
-import {   ShotCount, walk, type BootStatus, type Schema, type SchemaNode } from "./schema/types";
+import {
+  ShotCount,
+  walk,
+  type BootStatus,
+  type Schema,
+  type SchemaNode,
+  type UsageStats,
+} from "./schema/types";
 import { resolveVisibility } from "./schema/visibility";
 import { configFrom, SerialTransport, TIMEOUT_SCHEMA_MS, type LogLine } from "./serial/transport";
 import { bundleFilename, buildBundle, checkBundle, diffKeys, downloadJson } from "./config/bundle";
@@ -280,6 +287,8 @@ export function App() {
   const [shots, setShots] = React.useState<ShotCount | null>(null);
   const [blasterNote, setBlasterNote] = React.useState<string | null>(null);
   const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
+  /** The connected device's DUMP_STATS. Null while offline, or from firmware without it. */
+  const [stats, setStats] = React.useState<UsageStats | null>(null);
   /** A reset the user picked, held until they type its word. Null when no dialog is open. */
   const [pendingReset, setPendingReset] = React.useState<ResetPlan | null>(null);
   /** The PICOBOOT flasher. Openable offline, for a board already sitting in its bootloader. */
@@ -304,6 +313,7 @@ export function App() {
           // The draft stays: a restart drops the port too, and typing should outlast it.
           setShots(null);
           setBlasterNote(null);
+          setStats(null);
         },
         onRebooting: (reason) => onRebooting.current(reason),
       }),
@@ -429,6 +439,7 @@ export function App() {
     // can attach. A device too old to answer leaves it null, which reads as "nothing recorded".
     const bootStatus = await transport.request<BootStatus>("DUMP_BOOT");
     setBoot(bootStatus);
+    setStats(await transport.request<UsageStats>("DUMP_STATS"));
     bootProblem.current =
       (bootStatus?.configFaults?.length ?? 0) > 0 || (next.pinConflicts?.length ?? 0) > 0;
 
@@ -1611,6 +1622,7 @@ export function App() {
             live={live}
             schema={schema}
             boot={boot}
+            stats={stats}
             device={device}
             profiles={profiles}
             profileName={profileName}

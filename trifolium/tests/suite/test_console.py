@@ -281,6 +281,14 @@ def test_a_pin_conflict_the_device_resolved_at_boot_is_named_in_a_banner(page, s
     expect(banner).to_contain_text("detached for this boot")
 
 
+def test_the_overview_shows_the_lifetime_usage_stats(page, serve):
+    served = serve()
+    served.wait_armed()
+    connect(open_console(page, served))
+    expect(page.get_by_text("Peak ESC temp", exact=True).locator("..")).to_have_text(
+        re.compile(r"^Peak ESC temp—Highest"))
+
+
 def test_a_renamed_blaster_is_written_rebooted_into_and_read_back(page, serve):
     served = serve()
     connect(open_console(page, served))
