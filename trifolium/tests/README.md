@@ -33,7 +33,7 @@ python -m pytest --no-build ...           # use the simulator as built
 `--dist loadgroup` in `pytest.ini`), so the image is built once and never read while another build
 writes it.
 
-**CI** (`.github/workflows/ci.yml`) runs the whole suite on every pull request, on a Windows runner
+**CI** (`.github/workflows/ci.yml`) runs the whole suite on every pull request and on `main`, on a Windows runner
 with the same winlibs MinGW, pinned by hash, whose 32-bit `long` matches the RP2040's. About 9
 minutes, 6 of them the suite. Each failed test becomes an error annotation on the run.
 

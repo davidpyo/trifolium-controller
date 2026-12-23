@@ -4,6 +4,7 @@ import {
   fetchRelease,
   fetchReleaseList,
   parseReleaseList,
+  releaseLabel,
   sha256Hex,
   type FirmwareRelease,
 } from "./releases";
@@ -42,6 +43,12 @@ describe("versions", () => {
     expect(compareVersions("2.1.0", "2.1.0")).toBe(0);
     expect(compareVersions("1.9.9", "2.0.0")).toBeLessThan(0);
   });
+
+  it("puts a release after its own candidates, and those in number order", () => {
+    const order = ["2.3.9", "2.4.0-rc.2", "2.4.0-rc.10", "2.4.0", "2.4.1-rc.1"];
+    expect([...order].reverse().sort(compareVersions)).toEqual(order);
+    expect(compareVersions("2.4.0-rc.1", "2.4.0-rc.1")).toBe(0);
+  });
 });
 
 describe("the release list", () => {
@@ -62,6 +69,22 @@ describe("the release list", () => {
       releases: [good, { version: "2.2.0" }, { ...good, version: "2.3", tag: "v2.3" }, "junk"],
     });
     expect(list).toEqual([good]);
+  });
+
+  it("labels candidates, and calls the newest full release the latest", async () => {
+    const list = parseReleaseList({
+      releases: [
+        await entry({ version: "2.2.0", tag: "v2.2.0" }),
+        await entry({ version: "2.4.0-rc.1", tag: "v2.4.0-rc.1" }),
+        await entry({ version: "2.3.0", tag: "v2.3.0" }),
+        await entry({ version: "2.4.0-beta.1", tag: "v2.4.0-beta.1" }),
+      ],
+    });
+    expect(list.map((r) => releaseLabel(r, list))).toEqual([
+      "v2.4.0-rc.1 (prerelease)",
+      "v2.3.0 (latest)",
+      "v2.2.0",
+    ]);
   });
 
   it("refuses something that is not a release list", () => {

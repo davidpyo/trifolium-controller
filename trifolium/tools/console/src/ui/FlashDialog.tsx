@@ -26,7 +26,12 @@ import {
 } from "../flash/flash";
 import { formatSize, parseUf2, writesSettings, type FlashImage } from "../flash/uf2";
 import { BUILD } from "../build";
-import { fetchRelease, fetchReleaseList, type FirmwareRelease } from "../firmware/releases";
+import {
+  fetchRelease,
+  fetchReleaseList,
+  releaseLabel,
+  type FirmwareRelease,
+} from "../firmware/releases";
 import type { LogKind } from "../serial/transport";
 import { DropLabel, dropOutlineSx, useFileDrop } from "./FileDrop";
 import { HelpSection, Para, Step, Steps } from "./Help";
@@ -291,6 +296,13 @@ export function FlashDialog(props: FlashDialogProps) {
                   : "This replaces the firmware. Wiring, tuning and profiles are kept. Take a " +
                     "full backup first."}
               </Alert>
+              {BUILD.prerelease && (
+                <Alert severity="info" sx={{ py: 0.5 }}>
+                  Trying a prerelease? Save the backup before you flash it. Going back to older
+                  firmware can reset the settings, and a backup saved on the prerelease may not load
+                  there.
+                </Alert>
+              )}
               <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                 <Button
                   size="small"
@@ -320,16 +332,15 @@ export function FlashDialog(props: FlashDialogProps) {
                 <TextField
                   select
                   size="small"
-                  label="Released firmware"
+                  label={BUILD.prerelease ? "Firmware" : "Released firmware"}
                   value={chosenTag}
                   disabled={!releases?.length || fetching}
                   onChange={(e) => void onRelease(e.target.value)}
                   sx={{ minWidth: 210 }}
                 >
-                  {(releases ?? []).map((r, i) => (
+                  {(releases ?? []).map((r) => (
                     <MenuItem key={r.tag} value={r.tag} sx={{ fontSize: 13 }}>
-                      v{r.version}
-                      {i === 0 ? " (latest)" : ""}
+                      {releaseLabel(r, releases ?? [])}
                     </MenuItem>
                   ))}
                 </TextField>

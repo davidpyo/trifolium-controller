@@ -17,7 +17,8 @@ static void aboutFired()
                                                             : String("no wiring");
     String message = deviceSettings.blasterName + "\n" +
                      "Profile: " + activeProfile.name + "\n" + "v" + String(MAJOR_VERSION) + "." +
-                     String(MINOR_VERSION) + "." + String(PATCH_VERSION) + "\n" +
+                     String(MINOR_VERSION) + "." + String(PATCH_VERSION) +
+                     PRERELEASE_SUFFIX "\n" +
                      wiring + "\n" + "any press = back";
     display.clearDisplay();
     display.setTextSize(1);

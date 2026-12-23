@@ -3,6 +3,8 @@
     python tools/release.py                 # build [env:pico], stage release/
     python tools/release.py --allow-dirty   # ... from a tree with uncommitted changes
     python tools/release.py --version       # print the version global.h declares, and stop
+    python tools/release.py --tag v2.4.0-rc.1        # build what that tag releases
+    python tools/release.py --check-tag v2.4.0-rc.1  # only check the tag against global.h
     python tools/release.py --self-test     # check the checker; builds nothing
 
     python tools/release.py --board trifolium_v1_4 --blaster blasters/fencer.json
@@ -26,10 +28,13 @@ be reproduced later from the tag it claims to come from:
 - a floating dependency (tools/check_deps.py),
 - a dirty working tree (--allow-dirty to override deliberately).
 
-Publishing is the release workflow's (.github/workflows/release-and-site.yml): when global.h's version
-has no release yet, it runs this in a clean checkout and makes a release of the .uf2 alone - the
-checksums and manifest stay with whoever built it. A release carries firmware only. The console is published on the site, built by the same workflow,
-and tests/bench/bench_acceptance.py is what qualifies an image on hardware.
+Publishing is the release workflow's (.github/workflows/release-and-site.yml): when a version tag is
+pushed, it runs this with --tag in a clean checkout and makes a release of the .uf2 alone - the
+checksums and manifest stay with whoever built it. The tag is vMAJOR.MINOR.PATCH, or that and -rc.N
+for a release candidate, and has to agree with global.h. A candidate is the same source, built to
+show its -rc.N on the blaster's screen. A release carries firmware only. The console is published on
+the site by the same workflow, and tests/bench/bench_acceptance.py is what qualifies an image on
+hardware. RELEASING.md, at the root of the repository, is the whole procedure.
 
 A factory image (--board with --blaster) is for bringing a batch of blasters to one config by
 flashing alone. It is the same firmware plus a whole settings area - the LittleFS region - holding
@@ -93,6 +98,17 @@ def firmware_version(text):
     return ".".join(parts)
 
 
+def check_tag(tag, version):
+    """(rc, problem) for a tag against global.h's version: rc is the candidate's number, or None for
+    a full release, and problem is why the tag cannot be released, or None."""
+    m = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-rc\.([1-9]\d*))?", tag)
+    if not m:
+        return None, f"{tag} is not a release tag: vMAJOR.MINOR.PATCH, or that and -rc.N"
+    if m.group(1) != version:
+        return None, f"{tag} does not match src/global.h, which says {version}"
+    return (int(m.group(2)) if m.group(2) else None), None
+
+
 def artifact_name(version):
     return f"trifolium-{version}-universal.uf2"
 
@@ -127,10 +143,11 @@ def git_state():
     return head.stdout.strip(), dirty
 
 
-def build(env):
-    """The built .uf2 and the build's log, or (None, log)."""
+def build(env, rc=None):
+    """The built .uf2 and the build's log, or (None, log). `rc` marks it as that candidate."""
     print(f"  building [env:{env}] ...")
-    proc = run([find_pio(), "run", "-e", env])
+    proc = run([find_pio(), "run", "-e", env],
+               env={"PLATFORMIO_BUILD_FLAGS": f"-D PRERELEASE_RC={rc}"} if rc else None)
     log = (proc.stdout or "") + (proc.stderr or "")
     if proc.returncode != 0:
         print("\n".join(log.strip().splitlines()[-25:]))
@@ -364,6 +381,9 @@ def main():
                         help="build from a tree with uncommitted changes")
     parser.add_argument("--version", action="store_true",
                         help="print the version global.h declares, and stop")
+    parser.add_argument("--tag", help="build the release this tag names, a candidate if it ends in -rc.N")
+    parser.add_argument("--check-tag", metavar="TAG",
+                        help="check that a tag is one global.h's version can be released under, and stop")
     parser.add_argument("--self-test", action="store_true",
                         help="check this script's own logic; builds nothing")
     parser.add_argument("--board", help="the board a factory image is for, a folder in boards/")
@@ -371,6 +391,8 @@ def main():
     opts = parser.parse_args()
     if bool(opts.board) != bool(opts.blaster):
         parser.error("a factory image needs both --board and --blaster")
+    if opts.tag and opts.blaster:
+        parser.error("a factory image is not released, so it takes no --tag")
 
     if opts.self_test:
         self_test()
@@ -382,6 +404,16 @@ def main():
     if opts.version:
         print(version)
         return
+    rc = None
+    if opts.tag or opts.check_tag:
+        rc, problem = check_tag(opts.tag or opts.check_tag, version)
+        if problem:
+            sys.exit(problem)
+        if opts.check_tag:
+            print(f"{opts.check_tag} matches src/global.h")
+            return
+        if rc:
+            version = f"{version}-rc.{rc}"
     print(f"trifolium {version}")
 
     specs, floating = dependency_pins()
@@ -406,7 +438,7 @@ def main():
                      "override deliberately.")
         print("  building dirty anyway, as asked")
 
-    uf2, _ = build(BUILD_ENV)
+    uf2, _ = build(BUILD_ENV, rc)
     if not uf2:
         sys.exit(f"[env:{BUILD_ENV}] did not build")
 
@@ -459,6 +491,13 @@ def self_test():
                                            "// #define MINOR_VERSION 0")) is None)
     expect("the artifact says what it is", artifact_name("2.0.1") ==
            "trifolium-2.0.1-universal.uf2", artifact_name("2.0.1"))
+
+    expect("a version's own tag is a full release", check_tag("v2.4.0", "2.4.0") == (None, None))
+    expect("a candidate's tag gives its number", check_tag("v2.4.0-rc.12", "2.4.0") == (12, None))
+    for bad in ("v2.4.1", "v2.4.1-rc.1", "2.4.0", "v2.4.0-rc", "v2.4.0-rc.0", "v2.4.0-beta.1", "v2.4.0-rc.1x"):
+        expect(f"{bad} is refused for 2.4.0", check_tag(bad, "2.4.0")[1] is not None)
+    expect("a candidate's artifact says so", artifact_name("2.4.0-rc.1") ==
+           "trifolium-2.4.0-rc.1-universal.uf2", artifact_name("2.4.0-rc.1"))
 
     # The real global.h, so a renamed constant fails here rather than at release time.
     if os.path.exists(GLOBAL_H):

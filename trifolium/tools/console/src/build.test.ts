@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILD, servedFromSite, siteIsNewer } from "./build";
+import { BUILD, releasedSiteUrl, servedFromSite, siteIsNewer } from "./build";
 
 const saved = { commit: "56a2594" };
 
@@ -7,6 +7,10 @@ describe("the build stamp", () => {
   it("is baked in at build time", () => {
     expect(BUILD.commit).toMatch(/^[0-9a-f]{7}(-local)?$|^unknown-local$/);
     expect(BUILD.siteUrl.endsWith("/")).toBe(true);
+  });
+
+  it("finds the released site above a prerelease one", () => {
+    expect(releasedSiteUrl("https://example.test/trifolium/prerelease/")).toBe("https://example.test/trifolium/");
   });
 
   it("knows the site's own page from a saved copy", () => {

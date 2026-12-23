@@ -4,6 +4,7 @@ import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { App } from "./App";
+import { BUILD } from "./build";
 import { buildTheme } from "./theme";
 
 function Root() {
@@ -20,6 +21,7 @@ function Root() {
 function mount() {
   const host = document.getElementById("root");
   if (!host) throw new Error("#root missing from index.html");
+  if (BUILD.prerelease) document.title = `Trifolium Console ${BUILD.prerelease}`;
   createRoot(host).render(<Root />);
 }
 

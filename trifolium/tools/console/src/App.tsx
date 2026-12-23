@@ -50,6 +50,8 @@ import { WiringDiagram } from "./ui/WiringDiagram";
 import { WiringRules } from "./ui/wiringRules";
 import { WiringTable } from "./ui/WiringTable";
 import { ConsoleFooter } from "./ui/ConsoleFooter";
+import { PrereleaseNote } from "./ui/PrereleaseNote";
+import { BUILD } from "./build";
 import { Section, type Payloads } from "./ui/Section";
 import { countFields, deriveSections, pruneToStore, type Store } from "./ui/sections";
 import { Splash, type DeviceSplash } from "./ui/Splash";
@@ -1454,6 +1456,11 @@ export function App() {
 
   const band = (
     <>
+      {BUILD.prerelease && (
+        <Band tone="warning">
+          <PrereleaseNote />
+        </Band>
+      )}
       {!live && (
         <Band>
           <b>Sample config.</b> Nothing is connected, so this is the console&rsquo;s own sample:

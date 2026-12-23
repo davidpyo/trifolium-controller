@@ -4,6 +4,8 @@ declare const __BUILD__: {
   date: string;
   siteUrl: string;
   repoUrl: string;
+  /** The release candidate this console was built for, by tag, or "" for any other build. */
+  prerelease: string;
 };
 
 /**
@@ -15,6 +17,11 @@ export const BUILD = __BUILD__;
 
 /** The published offline copy - the same page as the site's own, under a name that says what it is. */
 export const OFFLINE_FILE = "trifolium-console.html";
+
+/** The released console's address, from a prerelease console's: the folder above its own. */
+export function releasedSiteUrl(siteUrl: string = BUILD.siteUrl): string {
+  return new URL("..", siteUrl).href;
+}
 
 /** Whether this copy is the one the site serves, rather than a saved file or a dev server. */
 export function servedFromSite(href: string = window.location.href): boolean {
