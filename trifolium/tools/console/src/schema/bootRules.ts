@@ -1,4 +1,5 @@
 import { getByKey } from "./keyPath";
+import { walk, type Schema } from "./types";
 
 // Boot rules: each is a set of switches held at power-on and the action that fires when all of them
 // are. The device checks them in index order and takes the first match, so the order is the
@@ -84,3 +85,47 @@ export function moveEdits(rules: BootRule[], from: number, to: number): [string,
 }
 
 export const EMPTY_RULE: BootRule = { action: NONE, on: [] };
+
+/** What each index of a "bootAction" array was for. The cycle switch's action never fired. */
+const LEGACY_SWITCHES = ["menu", "trigger", "rev", null, "idle", "select0", "select1", "select2"];
+
+/**
+ * A loaded device config with its boot actions as rules, if it was saved before there were any.
+ *
+ * Firmware 2.2.0 and earlier stored one action per switch, in "bootAction". The firmware converts
+ * that array when it is sent one, but the console sends only the keys the schema names, so it has to
+ * convert too or the actions are dropped without a word. The rules are the ones bootRulesFromLegacy()
+ * in deviceStore.cpp makes. `held` is the config the device has now, for what the file leaves out.
+ *
+ * Anything else is returned as it is, as is every config on firmware that has no rules.
+ */
+export function withBootRules(schema: Schema, device: unknown, held: unknown): unknown {
+  const legacy = getByKey(device, "device:bootAction");
+  if (!Array.isArray(legacy) || getByKey(device, "device:bootRules") != null) return device;
+
+  let actions: string[] | undefined;
+  walk(schema.tree, (node) => {
+    if (node.key === bootRuleKey(0, "action")) actions = node.optionValues ?? [];
+  });
+  if (!actions) return device;
+
+  const dualStage = (getByKey(device, "device:dualStageTrigger") ??
+    getByKey(held, "device:dualStageTrigger")) === true;
+  const rules: BootRule[] = [];
+  LEGACY_SWITCHES.forEach((name, i) => {
+    // Rev is the first stage of a dual-stage trigger, where its action never fired.
+    if (!name || (name === "rev" && dualStage)) return;
+    const action = legacy[i];
+    if (action !== NONE && actions!.includes(action)) rules.push({ action, on: [name] });
+  });
+
+  const { bootAction: _, ...rest } = device as Record<string, unknown>;
+  return {
+    ...rest,
+    // Every slot and every switch, so nothing the device holds now is left in a rule.
+    bootRules: Array.from({ length: MAX_BOOT_RULES }, (_, r) => {
+      const { action, on } = rules[r] ?? EMPTY_RULE;
+      return { action, ...Object.fromEntries(BOOT_SWITCHES.map((s) => [s, on.includes(s)])) };
+    }),
+  };
+}
