@@ -2,6 +2,8 @@
 
 Most people never need to build anything. The released firmware fits every supported board, and you tell it which board you have once, from the web console. Building from source is for changing the firmware itself, and is covered at the end.
 
+> **Use this project at your own risk.** It drives motors, solenoids and batteries, and a wrong setting or wiring can damage hardware or injure someone. The author and contributors are not responsible for misconfiguration, or for any damage or injury caused by using the code or guidance in this project. It comes with no warranty, as set out in the [license](https://github.com/davidpyo/trifolium-controller/blob/main/LICENSE).
+
 ## 1. Open the web console
 
 Open it at [davidpyo.github.io/trifolium-controller](https://davidpyo.github.io/trifolium-controller/). It is a single page with nothing to install. For a copy that works without an internet connection, press **Download for offline use** at the foot of the sidebar and open the saved file by double-clicking. See [Web Console](Web-Console).
@@ -24,7 +26,7 @@ Upcoming versions are tested as release candidates before they are released. The
 
 **Save a full backup from the released console before you flash a candidate.** Going back to older firmware can reset the settings, and a backup saved on the candidate may not load there.
 
-When you report a problem, give the version from the blaster's **About** screen, such as `v2.4.0-rc.1`. The console shows a candidate as plain `2.4.0`.
+When you [report a problem](https://github.com/davidpyo/trifolium-controller/issues), give the version from the blaster's **About** screen, such as `v2.4.0-rc.1`. The console shows a candidate as plain `2.4.0`.
 
 ## 3. Tell it which board you have
 
@@ -60,28 +62,7 @@ If something is wired in a way the chip cannot do — two things on one pin, an 
 
 ## Building from source
 
-Only needed if you are changing the firmware.
-
-You need [VSCode](https://code.visualstudio.com/) with the **PlatformIO IDE** extension. PlatformIO downloads the RP2040 toolchain and every library the first time you build.
-
-```bash
-git clone https://github.com/mohitg11/trifolium-controller.git
-```
-
-Open the **`trifolium` subfolder**, not the repository root:
-
-```
-trifolium-controller/          <- do NOT open this
-└── trifolium/                 <- open THIS one
-    ├── platformio.ini
-    └── src/
-```
-
-In VSCode use **File > Open Folder** and pick `trifolium-controller/trifolium`. If PlatformIO's toolbar does not appear, or you see "No PlatformIO project found", you have opened the parent by mistake.
-
-Connect the board and press **Upload** on the PlatformIO toolbar, or run `pio run -t upload`. The first build is slow, several minutes, while the toolchain downloads. Later builds take seconds.
-
-There is nothing to edit before building. No pinout is compiled in, there is one build for every board, and `src/CONFIGURATION.h` holds only the defaults that are *not* wiring — tuning, timings and thresholds — which a factory reset lands on.
+Only needed if you are changing the firmware. [Development](Development) covers what to install, and how to build and upload.
 
 ## Factory images
 

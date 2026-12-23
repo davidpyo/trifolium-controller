@@ -57,3 +57,4 @@ Because the mode list belongs to the profile, Low / Medium / High can each carry
 | [Profiles](Profiles) | Managing the 3 named slots |
 | [Device](Device) | Reboot actions, display, debounce, shot counting, factory resets |
 | [Not in the Menu](Not-in-the-Menu) | Settings kept off the screen, and where to find them instead |
+| [Development](Development) | What to install to work on the firmware, web console and tests |
