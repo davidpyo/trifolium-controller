@@ -1,7 +1,11 @@
 
 
-trifolium-controller
- 
+<p align="center">
+  <img src="trifolium/logo/trifolium.svg" alt="Trifolium logo" width="200">
+</p>
+
+# trifolium-controller
+
  Open source brushless firmware for foam dart blasters based on `rune-firmware` and the Dettlaff codebase as well as passthrough from the Stinger codebase.  
  Designed for the `trifolium` controller or a generic `RP2040` target with FET drive.
 
