@@ -103,6 +103,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # test_upgrade.py reads the settings each past release saved from its tag.
+      - name: Fetch the release tags
+        run: git fetch --depth=1 origin "+refs/tags/v*:refs/tags/v*"
+
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"

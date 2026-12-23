@@ -33,6 +33,10 @@ python -m pytest --no-build ...           # use the simulator as built
 `--dist loadgroup` in `pytest.ini`), so the image is built once and never read while another build
 writes it.
 
+`suite/test_upgrade.py` boots this build on the settings each past release saved. It reads them from
+the release tags, so it needs those in the checkout (`git fetch --tags`), and it skips without them,
+except in CI.
+
 **CI** (`.github/workflows/ci.yml`) runs the whole suite on every pull request and on `main`, on a Windows runner
 with the same winlibs MinGW, pinned by hash, whose 32-bit `long` matches the RP2040's. About 9
 minutes, 6 of them the suite. Each failed test becomes an error annotation on the run.
