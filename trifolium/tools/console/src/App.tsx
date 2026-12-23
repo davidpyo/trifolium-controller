@@ -22,6 +22,7 @@ import { walk, type BootStatus, type Schema, type SchemaNode } from "./schema/ty
 import { resolveVisibility } from "./schema/visibility";
 import { configFrom, SerialTransport, TIMEOUT_SCHEMA_MS, type LogLine } from "./serial/transport";
 import { bundleFilename, buildBundle, checkBundle, diffKeys, downloadJson } from "./config/bundle";
+import { withBootRules } from "./schema/bootRules";
 import { blasterLoads, schemaMismatch, type Blaster } from "./config/blasters";
 import { LOG_LINE_CAP, extractRpmCsv } from "./rpm/parse";
 import { compareVersions } from "./firmware/releases";
@@ -1031,11 +1032,12 @@ export function App() {
 
     if (check.bundle) {
       for (const w of check.warnings) note("err", `${file.name}: ${w}`);
+      const nextDevice = withBootRules(schema, check.bundle.device, baseline.device);
       const changed = diffKeys(schema, baseline, {
-        device: check.bundle.device,
+        device: nextDevice,
         profiles: check.bundle.profiles,
       });
-      setDevice(check.bundle.device);
+      setDevice(nextDevice);
       setProfiles(check.bundle.profiles);
       setDirty(changed);
       note("ok", `Loaded ${file.name} — ${changed.size} value(s) differ from the device.`);
@@ -1074,8 +1076,9 @@ export function App() {
       setDirty((prev) => new Set([...prev, ...changed]));
       note("ok", `Loaded ${file.name} into ${profileName(slot)} — ${changed.size} change(s).`);
     } else if (looksLikeDevice) {
-      const changed = diffKeys(schema, { device, profiles }, { device: parsed, profiles });
-      setDevice(parsed);
+      const nextDevice = withBootRules(schema, parsed, device);
+      const changed = diffKeys(schema, { device, profiles }, { device: nextDevice, profiles });
+      setDevice(nextDevice);
       setDirty((prev) => new Set([...prev, ...changed]));
       note("ok", `Loaded ${file.name} into device settings — ${changed.size} change(s).`);
     } else {
@@ -1971,7 +1974,8 @@ export function App() {
                   profiles={profiles}
                   slot={slot}
                   onApply={(target, value) => {
-                    const nextDevice = target === "device" ? value : device;
+                    const nextDevice =
+                      target === "device" ? withBootRules(schema, value, device) : device;
                     const nextProfiles =
                       target === "device"
                         ? profiles
