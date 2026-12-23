@@ -30,3 +30,7 @@
  https://github.com/davidpyo/trifolium-controller/wiki
 
  The pages live in [`trifolium/wiki/`](trifolium/wiki) and are published to the wiki with each release, so edit them there, alongside the code they describe. An edit made in the Wiki tab is overwritten by the next publish.
+
+## Credits
+
+ Logo artwork by @hotkoin.
