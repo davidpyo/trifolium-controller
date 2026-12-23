@@ -40,7 +40,7 @@ Settings saved by firmware 2.2.0 or earlier, which gave each switch one action, 
 
 | Setting | Range | Takes effect | What it does |
 |---|---|---|---|
-| **Home Screen** | Counter / Fire Mode / Both | `Live` | Counter: Big shot counter. Fire Mode: Mode name on top, with the bottom zone drawn by whichever firing mode is active. Both: Mode on top, with a smaller shot counter in place of that animation. A mode with a [Half Press](Firing-Modes#half-press) shows both of its modes. |
+| **Home Screen** | Counter / Fire Mode / Both | `Live` | Counter: Big shot counter, with the logo beside it turning as the wheels do. The logo gives way to the RPM or DPS readout, to `IDLE`, and to a count of 1000 or more. Fire Mode: Mode name on top, with the bottom zone drawn by whichever firing mode is active. Both: Mode on top, with a smaller shot counter in place of that animation. A mode with a [Half Press](Firing-Modes#half-press) shows both of its modes. |
 | **Show Current RPM** | on / off | `Live` | Adds a live-RPM grid to the home screen, grouped by Stage (top row is Stage 2, bottom row is Stage 1). |
 | **Show DPS** | on / off | `Live` | Adds a `<real>/<set>` darts-per-second line, where "real" is the actual measured extend-to-extend interval. |
 | **Brightness** | 5 to 255, ±5 | `Live` | Screen contrast, adjusting as you turn it. Some OLED panels show only a subtle difference, which can be the panel rather than a bug. |
@@ -61,4 +61,4 @@ Settings saved by firmware 2.2.0 or earlier, which gave each switch one action, 
 | **Good RPM Reads** | 1 to 30 | `Live` · `conditional` | How many consecutive low readings in a row are required before a dip counts as a real shot rather than noise. Hidden while RPM Shot Counter is off. |
 | **RPM Drop Thresh** | 0 to 2000, ±100 | `Live` · `conditional` | How far below target RPM a reading must fall to look like a shot in progress. Hidden while RPM Shot Counter is off. |
 | **Factory Reset Device** | confirm | `Reboot` | Resets only Device Settings back to factory defaults. Your active profile is untouched. |
-| **About** | read-only | `Live` | Blaster name, active profile's name, firmware version, board name. |
+| **About** | read-only | `Live` | The logo, blaster name, active profile's name, firmware version, board name. |

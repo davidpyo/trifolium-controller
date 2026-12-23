@@ -1,6 +1,7 @@
 #include "displayManager.h"
 #include "serialLock.h"
 #include "bitmaps.h"
+#include "logoBitmaps.h"
 #include "bootStatus.h"
 #include "splashStore.h"
 #include "global.h" // MAJOR_VERSION/MINOR_VERSION/PATCH_VERSION macros
@@ -328,8 +329,13 @@ void DisplayManager::renderTelemetry(
             display_.print(String(achievedDPS, 0) + "/" + String(targetDPS, 0));
         }
 
-        display_.setTextSize(4);
         String displayShotCounterString(displayShotCounter);
+        // The logo has the space left of the counter when nothing else does: no readouts, and a
+        // count of three digits or fewer.
+        if (totalRows == 0 && !idleHoldActive && displayShotCounterString.length() <= 3)
+            drawSpinningLogo(4, 17, motorArr, motors);
+
+        display_.setTextSize(4);
         display_.setCursor(128 - (displayShotCounterString.length() * 24), 20);
         display_.print(displayShotCounterString);
     }
@@ -404,6 +410,29 @@ void DisplayManager::renderTelemetry(
     }
 
     display_.display();
+}
+
+// Turns while any wheel does, faster the nearer the fastest is to its rev speed.
+void DisplayManager::drawSpinningLogo(int16_t x, int16_t y, const FlywheelMotor motorArr[4],
+                                      const bool motors[4])
+{
+    int32_t rpm = 0, revRpm = 1;
+    for (int i = 0; i < 4; i++)
+    {
+        if (!motors[i])
+            continue;
+        rpm = max(rpm, (int32_t)motorArr[i].motorRPM);
+        revRpm = max(revRpm, (int32_t)motorArr[i].revRPM);
+    }
+
+    unsigned long now = millis();
+    if (rpm >= LOGO_MIN_RPM && now - lastLogoStep_ >= LOGO_STEP_MS)
+    {
+        lastLogoStep_ = now;
+        // At most 3 of the 8 frames a step: from 4 on it would look like it turned backwards.
+        logoFrame_ = (logoFrame_ + 1 + min((int32_t)2, rpm * 2 / revRpm)) % LOGO_SPIN_FRAMES;
+    }
+    display_.drawBitmap(x, y, logoSpin[logoFrame_], LOGO_SPIN_SIZE, LOGO_SPIN_SIZE, SSD1306_WHITE);
 }
 
 // Size-1 text, drawn inverted with a pixel of background around it when lit. Returns its width.

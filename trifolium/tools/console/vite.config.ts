@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -48,10 +49,27 @@ const BUILD = {
   prerelease: process.env.TRIFOLIUM_PRERELEASE ?? "",
 };
 
+// The tab icon, inlined from the logo itself. Vite never inlines a <link rel="icon">, and a separate
+// file would be missing from the offline copy.
+const favicon = (): Plugin => ({
+  name: "favicon",
+  transformIndexHtml: () => [
+    {
+      tag: "link",
+      attrs: {
+        rel: "icon",
+        type: "image/svg+xml",
+        href: `data:image/svg+xml;base64,${readFileSync(resolve(here, "../../logo/trifolium.svg")).toString("base64")}`,
+      },
+      injectTo: "head",
+    },
+  ],
+});
+
 // Vite's watcher only covers this root, so an edit to a board or a blaster reaches the dev server
 // not at all. A full reload rather than an update: the sheets come in through an eager glob at
 // module scope, which produces no HMR of its own.
-const OUTSIDE_ROOT = ["../../boards", "../../blasters"];
+const OUTSIDE_ROOT = ["../../boards", "../../blasters", "../../logo"];
 
 const watchOutsideRoot = (): Plugin => ({
   name: "watch-outside-root",
@@ -72,15 +90,17 @@ export default defineConfig({
   define: { __BUILD__: JSON.stringify(BUILD) },
   plugins: [
     react(),
+    favicon(),
     viteSingleFile(),
     classicScriptTag(),
     watchOutsideRoot(),
   ],
   server: {
-    // The boards (trifolium/boards/<id>/, each its wiring and two drawings) and the blasters
-    // (trifolium/blasters/) live outside this root, imported so the build inlines them, because a
-    // folder of JSON/SVG beside the HTML would not survive file://. A build resolves them
-    // regardless; the dev server refuses to serve outside the root without this.
+    // The boards (trifolium/boards/<id>/, each its wiring and two drawings), the blasters
+    // (trifolium/blasters/) and the logo (trifolium/logo/) live outside this root, imported so the
+    // build inlines them, because a folder of JSON/SVG beside the HTML would not survive file://.
+    // A build resolves them regardless; the dev server refuses to serve outside the root without
+    // this.
     fs: { allow: [here, ...OUTSIDE_ROOT.map((dir) => resolve(here, dir))] },
   },
   build: {

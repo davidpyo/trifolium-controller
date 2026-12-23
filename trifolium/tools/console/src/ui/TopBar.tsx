@@ -10,6 +10,7 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { compareVersions } from "../firmware/releases";
+import logoUrl from "../../../../logo/trifolium.svg";
 
 // Which blaster this is, on which board, and whether it is connected: what you check before doing
 // anything else. Everything that acts on the blaster lives on the page it belongs to now - writing
@@ -320,6 +321,13 @@ export function TopBar(props: TopBarProps) {
         minWidth: 0,
       }}
     >
+      {/* Decorative: the name is beside it. A phone's row has no room for either. */}
+      <Box
+        component="img"
+        src={logoUrl}
+        alt=""
+        sx={{ display: { xs: "none", sm: "block" }, width: 26, height: 26, flex: "none" }}
+      />
       <Typography
         component="span"
         sx={{
