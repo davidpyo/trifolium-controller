@@ -113,6 +113,8 @@ The suite builds the firmware for your computer and runs it against a fake board
    python -m pytest -n auto
    ```
 
+The upgrade tests read the settings each past release saved from its tag. Run `git fetch --tags` first, or they are skipped.
+
 CI runs the suite on Windows with `PYTHONUTF8=1` set.
 
 The static checks run on their own, without building anything, for example `python tests/checks/check_reset.py`.
