@@ -615,6 +615,34 @@ def test_a_full_backup_puts_back_every_profile_not_only_the_one_on_screen(page, 
     nothing_unsaved(page)
 
 
+def as_saved_by_2_2(device, boot_action):
+    """A device config as firmware 2.2.0 and earlier saved it: one action per switch, no rules."""
+    old = {k: v for k, v in device.items() if k != "bootRules"}
+    return {**old, "bootAction": boot_action}
+
+
+@pytest.mark.parametrize("kind", ["Full Backup", "Device Config"])
+def test_a_backup_from_before_boot_rules_puts_its_boot_actions_back(page, serve, tmp_path, kind):
+    served = serve()
+    connect(open_console(page, served))
+    saved = save_full_backup(page, tmp_path)
+    bundle = json.loads(saved.read_text(encoding="utf-8"))
+    bundle["device"] = as_saved_by_2_2(
+        bundle["device"], ["none", "profile_1", "none", "none", "bootloader", "none", "none", "none"])
+    saved.write_text(json.dumps(bundle if kind == "Full Backup" else bundle["device"]),
+                     encoding="utf-8")
+
+    with page.expect_file_chooser() as chooser:
+        choose(page, "Restore", kind)
+    chooser.value.set_files(str(saved))
+    with rebooting(page):
+        write(page, "Blaster settings")
+    rules = [(r["action"], [k for k, v in r.items() if v is True])
+             for r in served.settings()["bootRules"]]
+    assert rules == [("profile_1", ["trigger"]), ("bootloader", ["idle"])] + [("none", [])] * 6
+    nothing_unsaved(page)
+
+
 def test_a_backup_offered_as_the_wrong_kind_is_refused_and_stages_nothing(page, serve, tmp_path):
     served = serve()
     connect(open_console(page, served))

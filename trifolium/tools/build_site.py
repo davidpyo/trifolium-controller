@@ -30,6 +30,7 @@ full release. With no candidate there is no console to give it, and its page is 
 """
 
 import argparse
+import base64
 import datetime
 import hashlib
 import json
@@ -41,6 +42,7 @@ import urllib.request
 
 API = "https://api.github.com"
 OFFLINE_FILE = "trifolium-console.html"
+LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logo", "trifolium.svg")
 VERSION_TAG = re.compile(r"^v?(\d+\.\d+\.\d+)$")
 CANDIDATE_TAG = re.compile(r"^v?(\d+\.\d+\.\d+-rc\.\d+)$")
 
@@ -51,12 +53,14 @@ NO_PRERELEASE_PAGE = """<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Trifolium Console - no prerelease</title>
+    <link rel="icon" type="image/svg+xml" href="{logo}" />
     <style>
       body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 20vh auto 0; padding: 0 1.5rem; }
       h1 { font-size: 1.4rem; }
     </style>
   </head>
   <body>
+    <img src="{logo}" alt="Trifolium" width="96" height="96" />
     <h1>There is no prerelease to test right now</h1>
     <p>The latest firmware and console are released. <a href="../">Open the released console</a>.</p>
   </body>
@@ -176,10 +180,17 @@ def write_console(out, console, commit, date):
     print(f"  console built from {commit[:7]} on {date}")
 
 
+def prerelease_notice():
+    """The notice page, with the logo inlined."""
+    with open(LOGO, "rb") as f:
+        logo = "data:image/svg+xml;base64," + base64.b64encode(f.read()).decode("ascii")
+    return NO_PRERELEASE_PAGE.replace("{logo}", logo)
+
+
 def write_notice(out):
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
-        f.write(NO_PRERELEASE_PAGE)
+        f.write(prerelease_notice())
     print("  no release candidate: the page says so")
 
 
@@ -273,6 +284,10 @@ def self_test():
     expect("a patch to the last release leaves the next one's candidates active",
            site_tags(testing + [release("v2.3.1")]) == ("v2.3.1", "v2.4.0-rc.10"))
     expect("nothing released yet gives no tags", site_tags([]) == ("", ""))
+
+    notice = prerelease_notice()
+    expect("the no-prerelease page carries the logo",
+           notice.count("data:image/svg+xml;base64,") == 2 and "{logo}" not in notice)
 
     data = b"\x00\x01uf2"
     item = entry(release("v2.1.0"), "2.1.0", data)

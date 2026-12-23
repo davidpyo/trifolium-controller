@@ -6,7 +6,7 @@ TRIFOLIUM_UPDATE_GOLDEN=1 set and review the new image before keeping it.
 """
 
 import pytest
-from helpers import armed_v12, check_golden, close_menu, open_menu, select
+from helpers import armed_v12, check_golden, close_menu, enter, open_menu, select
 
 
 def test_the_home_screen_shows_the_name_profile_battery_mode_and_rev_speed(blaster):
@@ -20,6 +20,60 @@ def test_the_home_screen_shows_the_name_profile_battery_mode_and_rev_speed(blast
 def test_the_home_screen_matches_its_golden_image(blaster):
     b = armed_v12(blaster, settle_ms=3000)
     check_golden("home_v1_2", b.panel(pixels=True))
+
+
+def logo(b):
+    """The pixels left of the shot counter, where the home screen draws the logo."""
+    return [row[:44] for row in b.panel(pixels=True).pixels[17:53]]
+
+
+def drawn(pixels):
+    return any("1" in row for row in pixels)
+
+
+def test_the_home_screen_logo_turns_with_the_wheels_and_holds_still_without_them(blaster):
+    b = armed_v12(blaster, settle_ms=3000)
+    still = logo(b)
+    assert drawn(still)
+    b.run_ms(500)
+    assert logo(b) == still
+
+    b.press("rev")
+    b.run_ms(1000)
+    turning = []
+    for _ in range(6):
+        b.run_ms(150)
+        turning.append(tuple(logo(b)))
+    assert len(set(turning)) > 2
+
+    b.release("rev")
+    assert b.run_until(lambda: max(w["rpm"] for w in b.wheels()) < 100, 20000)
+    b.run_ms(300)
+    stopped = logo(b)
+    assert drawn(stopped)
+    b.run_ms(500)
+    assert logo(b) == stopped
+
+
+@pytest.mark.parametrize("readout", ["showCurrentRpmOnHomeScreen", "showDpsOnHomeScreen"])
+def test_the_home_screen_logo_gives_way_to_a_readout(blaster, readout):
+    b = armed_v12(blaster, {readout: True}, settle_ms=3000)
+    # Below the lowest readout row, where only the logo would reach.
+    assert not drawn(row[:44] for row in b.panel(pixels=True).pixels[50:53])
+
+
+def test_the_about_screen_has_room_for_the_longest_name_beside_the_logo(blaster):
+    b = armed_v12(blaster, {"blasterName": "WWWWWWWWWWWWWW"}, settle_ms=3000)
+    open_menu(b)
+    enter(b, "Advanced", "Device", "About")
+    b.run_ms(100)
+    panel = b.panel(pixels=True)
+    for text in ("WWWWWWWWWWWWWW", "Medium", "trifolium_v1_2", "any press = back"):
+        assert panel.shows(text), panel.text
+    check_golden("about", panel)
+
+    b.tap("menu")
+    assert b.panel().highlighted.startswith("About")
 
 
 def test_the_menu_opens_on_a_hold_of_menu_button_hold_time_and_not_a_moment_before(blaster):

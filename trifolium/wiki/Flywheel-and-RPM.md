@@ -4,7 +4,7 @@
 
 How fast the flywheels spin and how they ramp, per the active profile, plus the control-loop safety limits that apply no matter which profile is loaded.
 
-Several timing fields read in **seconds** on screen and step in whole seconds, even though they are still stored in milliseconds.
+Several timing fields read in **seconds** on screen and step in whole seconds (Dwell Time in half seconds), even though they are still stored in milliseconds.
 
 | Setting | Range | Scope | Takes effect | What it does |
 |---|---|---|---|---|
@@ -12,7 +12,7 @@ Several timing fields read in **seconds** on screen and step in whole seconds, e
 | **Per Motor RPM > Motor 1-4** | floor to ceiling*, ±500 | Profile | `Reboot` · `conditional` | Target RPM for each enabled motor directly. Only shown while RPM Mode is Custom, and hidden while a [speed pot](#speed-pot) is wired, since the pot sets it. |
 | **Per Stage RPM > 1st / 2nd Stage** | floor to ceiling*, ±500 | Profile | `Reboot` · `conditional` | One RPM per stage, applied to every enabled motor assigned to it. Limits come from the highest-Kv enabled motor in that stage. Only shown while RPM Mode is Stage, and hidden while a [speed pot](#speed-pot) is wired, since the pot sets it. |
 | **Stage 2 Ratio** | 0.5 to 2.0, ±0.05 | Profile | `Live` · `conditional` | With a speed pot wired, the 2nd stage runs at this times the 1st stage's RPM. Only shown while a speed pot is wired. Firmware 2.2.0 and later. |
-| **Dwell Time** | 0 to 10s, ±1s | Profile | `Reboot` | How long the flywheels hold at speed after a shot before starting to idle down. Covers rapid follow-up shots. Default 1s. |
+| **Dwell Time** | 0 to 10s, ±0.5s | Profile | `Reboot` | How long the flywheels hold at speed after a shot before starting to idle down. Covers rapid follow-up shots. Default 1s. Half-second steps need firmware newer than 2.3.0; 2.3.0 and earlier step in whole seconds. |
 | **Idle Time** | 0 to 60s, ±1s | Profile | `Reboot` | After Dwell Time expires with no more shots, how long the flywheels hold at Idle RPM before spinning all the way down. Default 0, which stops the wheels as soon as dwell expires. |
 | **Idle RPM (Custom) > Motor 1-4** | 0 to ceiling*, ±100 | Profile | `Live` · `conditional` | Idle speed per motor, default 1000. **0 means do not idle**, so the wheels spin all the way down. Only shown while RPM Mode is Custom. Idle RPM follows the same Custom/Stage split as the main RPM targets. |
 | **Idle RPM (Stage) > 1st / 2nd Stage** | 0 to ceiling*, ±100 | Profile | `Live` · `conditional` | Idle speed per stage, in finer 100 RPM steps than the per-motor rows. Only shown while RPM Mode is Stage. |

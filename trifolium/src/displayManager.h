@@ -88,6 +88,8 @@ class DisplayManager
     void drawDart(int16_t dartX, int16_t midY);
     int16_t printLit(const char* text, int16_t x, int16_t y, bool lit);
     void drawModePair(const char* full, const char* half, PairStage stage, int16_t y);
+    void drawSpinningLogo(int16_t x, int16_t y, const FlywheelMotor motorArr[4],
+                          const bool motors[4]);
 
     Adafruit_SSD1306& display_;
     bool hasDisplay_ = false;
@@ -104,4 +106,10 @@ class DisplayManager
     static const uint8_t FIRING_ANIM_PIXELS_PER_TICK = 6;
     unsigned long lastFrameTime_ = 0;
     uint16_t beltPos_ = 0;
+
+    // The home screen logo's rotation.
+    static const unsigned long LOGO_STEP_MS = 100;
+    static const int32_t LOGO_MIN_RPM = 500; // slower than this it holds still
+    unsigned long lastLogoStep_ = 0;
+    uint8_t logoFrame_ = 0;
 };

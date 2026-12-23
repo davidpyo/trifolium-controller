@@ -5,8 +5,10 @@ import {
   readBootRules,
   shadowedBy,
   moveEdits,
+  withBootRules,
   type BootRule,
 } from "./bootRules";
+import type { Schema } from "./types";
 
 const rule = (action: string, ...on: string[]): BootRule => ({ action, on });
 
@@ -81,6 +83,56 @@ describe("moveEdits", () => {
     const rules = [rule("bootloader", "menu"), rule("idle_hold", "trigger")];
     expect(moveEdits(rules, 1, 1)).toEqual([]);
     expect(moveEdits(rules, 0, 5)).toEqual([]);
+  });
+});
+
+describe("withBootRules", () => {
+  const optionValues = ["none", "bootloader", "esc_passthrough", "idle_hold", "profile_1"];
+  const schemaOf = (key: string) =>
+    ({ tree: [{ label: "Boot", kind: "submenu", children: [{ label: "Action", kind: "enum", key, optionValues }] }] }) as unknown as Schema;
+  const schema = schemaOf("device:bootRules[0].action");
+  const legacy = (...bootAction: unknown[]) => ({ blasterName: "x", bootAction });
+  const converted = (device: unknown, held: unknown = {}) =>
+    readBootRules(withBootRules(schema, device, held), 8).filter((r) => r.action !== "none");
+
+  it("turns each switch's action into a rule, in switch order", () => {
+    const device = legacy("bootloader", "none", "idle_hold", "none", "profile_1", "none", "none", "bootloader");
+    expect(converted(device)).toEqual([
+      rule("bootloader", "menu"),
+      rule("idle_hold", "rev"),
+      rule("profile_1", "idle"),
+      rule("bootloader", "select2"),
+    ]);
+  });
+
+  it("writes every slot in full, and drops the old array", () => {
+    const next = withBootRules(schema, legacy("bootloader"), {}) as Record<string, unknown[]>;
+    expect(next).not.toHaveProperty("bootAction");
+    expect(next.blasterName).toBe("x");
+    expect(next.bootRules).toHaveLength(8);
+    for (const slot of next.bootRules) expect(Object.keys(slot as object)).toHaveLength(8);
+  });
+
+  it("skips the cycle switch, and an action this firmware does not know", () => {
+    expect(converted(legacy("made_up", "none", "none", "bootloader"))).toEqual([]);
+  });
+
+  it("skips rev on a dual-stage trigger, from the file or else from the device", () => {
+    const device = legacy("none", "none", "idle_hold");
+    expect(converted({ ...device, dualStageTrigger: true })).toEqual([]);
+    expect(converted(device, { dualStageTrigger: true })).toEqual([]);
+    expect(converted({ ...device, dualStageTrigger: false }, { dualStageTrigger: true })).toEqual([
+      rule("idle_hold", "rev"),
+    ]);
+  });
+
+  it("leaves a config alone if it has rules, has neither, or the firmware has no rules", () => {
+    const both = { ...legacy("bootloader"), bootRules: [] };
+    expect(withBootRules(schema, both, {})).toBe(both);
+    const neither = { blasterName: "x" };
+    expect(withBootRules(schema, neither, {})).toBe(neither);
+    const old = legacy("bootloader");
+    expect(withBootRules(schemaOf("device:bootAction[0]"), old, {})).toBe(old);
   });
 });
 

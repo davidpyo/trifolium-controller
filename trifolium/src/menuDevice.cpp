@@ -4,6 +4,7 @@
 #include "deviceStore.h"
 #include "hwDiag.h"
 #include "enumIds.h"
+#include "logoBitmaps.h"
 #include "CONFIGURATION.h" // MAX_RPM_LOG_LENGTH - the same ceiling startCapture() allocates against
 
 static const unsigned long HW_DIAG_HOLD_MS = 1500;
@@ -15,16 +16,25 @@ static void aboutFired()
     const String wiring = deviceSettings.boardId.length() ? deviceSettings.boardId
                           : deviceSettings.wiringConfigured ? String("custom wiring")
                                                             : String("no wiring");
-    String message = deviceSettings.blasterName + "\n" +
-                     "Profile: " + activeProfile.name + "\n" + "v" + String(MAJOR_VERSION) + "." +
-                     String(MINOR_VERSION) + "." + String(PATCH_VERSION) +
-                     PRERELEASE_SUFFIX "\n" +
-                     wiring + "\n" + "any press = back";
+    const String version = "v" + String(MAJOR_VERSION) + "." + String(MINOR_VERSION) + "." +
+                           String(PATCH_VERSION) + PRERELEASE_SUFFIX;
+    // Beside the logo there is room for 14 characters, the longest name the editor allows.
+    static const int16_t TEXT_X = LOGO_ABOUT_SIZE + 4;
     display.clearDisplay();
     display.setTextSize(1);
     display.setTextColor(SSD1306_WHITE);
-    display.setCursor(0, 0);
-    display.println(message);
+    display.setTextWrap(false);
+    display.drawBitmap(0, 0, logoAbout, LOGO_ABOUT_SIZE, LOGO_ABOUT_SIZE, SSD1306_WHITE);
+    display.setCursor(TEXT_X, 3);
+    display.print(deviceSettings.blasterName);
+    display.setCursor(TEXT_X, 16);
+    display.print(activeProfile.name);
+    display.setCursor(TEXT_X, 29);
+    display.print(version);
+    display.setCursor(0, 44);
+    display.print(wiring);
+    display.setCursor(0, 56);
+    display.print("any press = back");
     display.display();
 
     unsigned long triggerHeldSince = 0;

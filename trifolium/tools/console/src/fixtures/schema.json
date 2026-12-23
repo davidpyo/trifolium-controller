@@ -717,7 +717,7 @@
               "display": "seconds",
               "lo": 0,
               "hi": 10000,
-              "step": 1000
+              "step": 500
             },
             {
               "label": "Idle Time",
