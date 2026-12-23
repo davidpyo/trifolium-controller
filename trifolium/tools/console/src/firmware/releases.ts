@@ -3,7 +3,7 @@
 // and this reads that list.
 
 export interface FirmwareRelease {
-  /** MAJOR.MINOR.PATCH, as the firmware reports it. */
+  /** MAJOR.MINOR.PATCH, as the firmware reports it, and -rc.N after it for a release candidate. */
   version: string;
   tag: string;
   /** The .uf2's path relative to the site's firmware/ folder. */
@@ -14,16 +14,31 @@ export interface FirmwareRelease {
   published: string;
 }
 
-const VERSION = /^\d+\.\d+\.\d+$/;
+const VERSION = /^\d+\.\d+\.\d+(-rc\.\d+)?$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
+export const isCandidate = (version: string): boolean => version.includes("-rc.");
+
+/** Orders versions, a full release after its own candidates. */
 export function compareVersions(a: string, b: string): number {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
+  const [baseA, rcA] = a.split("-rc.");
+  const [baseB, rcB] = b.split("-rc.");
+  const pa = baseA.split(".").map(Number);
+  const pb = baseB.split(".").map(Number);
   for (let i = 0; i < 3; i++) {
     if (pa[i] !== pb[i]) return pa[i] - pb[i];
   }
-  return 0;
+  if (rcA === rcB) return 0;
+  if (rcA === undefined) return 1;
+  if (rcB === undefined) return -1;
+  return Number(rcA) - Number(rcB);
+}
+
+/** How a list, newest first, names each version: the newest full release is the latest. */
+export function releaseLabel(release: FirmwareRelease, list: FirmwareRelease[]): string {
+  if (isCandidate(release.version)) return `v${release.version} (prerelease)`;
+  const latest = list.find((r) => !isCandidate(r.version));
+  return `v${release.version}${latest?.tag === release.tag ? " (latest)" : ""}`;
 }
 
 function isRelease(x: unknown): x is FirmwareRelease {

@@ -18,6 +18,14 @@ If the board has never run this firmware, or is unresponsive, hold **BOOTSEL** w
 
 Flashing keeps your settings. They live in the board's own storage, not in the firmware image, so they survive every later flash. The one exception is a [factory image](#factory-images), which is built to replace them.
 
+### Trying a prerelease
+
+Upcoming versions are tested as release candidates before they are released. The [prerelease console](https://davidpyo.github.io/trifolium-controller/prerelease/) flashes them, and lists the released versions too, for going back. When there is nothing to test, it says so.
+
+**Save a full backup from the released console before you flash a candidate.** Going back to older firmware can reset the settings, and a backup saved on the candidate may not load there.
+
+When you report a problem, give the version from the blaster's **About** screen, such as `v2.4.0-rc.1`. The console shows a candidate as plain `2.4.0`.
+
 ## 3. Tell it which board you have
 
 A newly flashed board comes up **unwired**: it drives no pins at all, so no motors spin, no solenoid fires, and the screen stays dark. This is deliberate. The firmware has no idea what it is fitted to yet, and guessing wrong would drive the wrong pins.

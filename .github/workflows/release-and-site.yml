@@ -1,83 +1,106 @@
-# Publishes the firmware and the console from main.
+# Releases the firmware from a version tag, and publishes the site and the wiki from the releases.
+# RELEASING.md is the procedure this carries out.
 #
-# tests:   ci.yml, first. Nothing below runs unless it passes, except a site-only run, which builds
-#          nothing new.
-# release: when trifolium/src/global.h declares a version with no release yet, builds it with
-#          tools/release.py in this clean checkout and makes a release of the .uf2. Firmware only -
-#          the console is not a release file.
-# site:    on every run, builds the console from source and deploys the Pages site: the console,
-#          its offline copy, and every release's .uf2 for the console's firmware list
-#          (tools/build_site.py). Pages must be set to deploy from GitHub Actions.
-# wiki:    on every run, copies trifolium/wiki/ over this repository's GitHub wiki, so the wiki
-#          follows main. The wiki has to exist first: create any page once in the Wiki tab. A page
-#          edited or added in the Wiki tab is overwritten or removed by the next run.
+# A pushed tag, v2.4.0-rc.1 for a release candidate or v2.4.0 for the release itself, runs:
 #
-# The site copies the releases as they are when it deploys, so a release published, edited or
-# deleted by hand has to redeploy it. A release event runs on the release's tag, which Pages will
-# not deploy from, so `refresh` asks for a site-only run on the default branch instead - a deleted
-# release is never rebuilt. Releases this workflow makes do not trigger it again: its token's events
-# start no workflows, a dispatch being the one exception.
+# check:   the tag matches trifolium/src/global.h, and a full release has a published candidate on
+#          the same commit.
+# tests:   ci.yml. Nothing is released unless it passes.
+# release: builds the tag with tools/release.py in a clean checkout and makes a release of the .uf2,
+#          marked as a pre-release for a candidate. Firmware only - the console is not a release file.
+# refresh: starts the run below.
+#
+# A run on main (Actions > Release and site > Run workflow, or refresh's) deploys what is released
+# and releases nothing:
+#
+# tags:    the newest full release's tag, and the newest active candidate's.
+# site:    the Pages site, whole, since a deploy replaces all of it: the console built from the full
+#          release's tag, and under prerelease/ the one built from the candidate's, each with its
+#          firmware list (tools/build_site.py). Pages must be set to deploy from GitHub Actions.
+# wiki:    copies the full release's trifolium/wiki/ over this repository's GitHub wiki. The wiki has
+#          to exist first: create any page once in the Wiki tab. A page edited or added in the Wiki
+#          tab is overwritten or removed by the next run.
+#
+# Merging to main does none of this. The site copies the releases as they are when it deploys, so a
+# release published, edited or deleted by hand has to redeploy it, which `refresh` also does. It
+# dispatches a run on main because Pages will not deploy from a tag. Releases this workflow makes do
+# not trigger it again: its token's events start no workflows, a dispatch being the one exception.
 
 name: Release and site
 
 on:
   push:
-    branches: [main]
+    tags: ["v*"]
   release:
     types: [published, edited, deleted]
   workflow_dispatch:
     inputs:
+      # Every dispatch is site-only now. The input stays because a release event runs the workflow as
+      # it was at the release's tag, and the ones up to v2.3.0 dispatch this file by name and pass it.
       site_only:
-        description: Redeploy the site without building or releasing anything
+        description: Has no effect - this always deploys the site and wiki, and releases nothing
         type: boolean
-        default: false
+        default: true
 
 permissions: {}
 
-# One run at a time, and never cut short: a release half made is worse than one made late.
+# GitHub keeps one waiting run per group and cancels the others, so each tag has a group of its own.
+# Runs on main share one: the last of them deploys everything the ones it replaced would have.
 concurrency:
-  group: release-and-site
+  group: release-and-site-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  refresh:
-    if: github.event_name == 'release'
+  check:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
-      actions: write
+      contents: read
     steps:
-      - name: Redeploy the site from the default branch
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # the other tags on this commit
+
+      - name: The tag matches global.h
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 trifolium/tools/release.py --check-tag "$TAG"
+
+      - name: A full release was a candidate first
+        if: ${{ !contains(github.ref_name, '-rc.') }}
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.event.repository.default_branch }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh workflow run release-and-site.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" \
-            -f site_only=true
+          for rc in $(git tag --points-at HEAD --list "$TAG-rc.*"); do
+            if gh release view "$rc" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "$TAG is the commit released as $rc"
+              exit 0
+            fi
+          done
+          echo "::error::No published $TAG-rc.N is on this commit. Release a candidate from it and test that first - see RELEASING.md"
+          exit 1
 
   tests:
-    if: github.event_name != 'release' && !inputs.site_only
+    needs: check
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
 
   release:
     needs: tests
-    if: github.event_name != 'release' && !inputs.site_only
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v5
-
-      - name: Version
-        id: version
-        run: echo "version=$(python3 trifolium/tools/release.py --version)" >> "$GITHUB_OUTPUT"
 
       - name: Already released?
         id: released
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ steps.version.outputs.version }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
@@ -101,31 +124,75 @@ jobs:
         if: steps.released.outputs.exists == 'false'
         run: |
           pip install platformio==6.2.0
-          python trifolium/tools/release.py
+          python trifolium/tools/release.py --tag "$TAG"
 
+      # The notes start from the last full release, for a candidate and for the release that follows
+      # it: left to itself, GitHub would start the release's from its last candidate.
       - name: Release
         if: steps.released.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ steps.version.outputs.version }}
+          PRERELEASE_SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/prerelease/
         run: |
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "$TAG" --generate-notes trifolium/release/*.uf2
+          args=(--verify-tag --title "$TAG" --generate-notes)
+          if last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName); then
+            args+=(--notes-start-tag "$last")
+          fi
+          if [[ "$TAG" == *-rc.* ]]; then
+            args+=(--prerelease --latest=false --notes "A release candidate, for testing. Flash it from the [prerelease console]($PRERELEASE_SITE), and save a full backup **before** you do: going back to older firmware can reset the settings.")
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${args[@]}" trifolium/release/*.uf2
+
+  refresh:
+    needs: release
+    if: ${{ !cancelled() && (github.event_name == 'release' || needs.release.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Redeploy the site from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release-and-site.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  tags:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.tags.outputs.release }}
+      prerelease: ${{ steps.tags.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: What is released
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 trifolium/tools/build_site.py --print-tags > tags.txt
+          cat tags.txt
+          if ! grep -q '^release=.' tags.txt; then
+            echo "::error::There is no full release to publish"
+            exit 1
+          fi
+          cat tags.txt >> "$GITHUB_OUTPUT"
 
   wiki:
-    needs: tests
-    if: >-
-      ${{ github.event_name != 'release' && !cancelled() &&
-      (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
+    needs: tags
     runs-on: ubuntu-latest
     permissions:
       contents: write   # what lets the job's own token push to this repository's .wiki.git
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ needs.tags.outputs.release }}
 
       - name: Publish trifolium/wiki/
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.tags.outputs.release }}
         run: |
           git clone --depth 1 \
             "https://x-access-token:${GH_TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.wiki.git" _wiki
@@ -138,18 +205,11 @@ jobs:
           fi
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Publish trifolium/wiki/ from ${GITHUB_SHA::7}"
+            commit -m "Publish trifolium/wiki/ from ${RELEASE_TAG}"
           git push
 
   site:
-    needs: [tests, release]
-    # After the tests and the release job, or in their place on a site-only run - never after a
-    # failed test or build. A release skipped because the tests failed reads as skipped too, hence
-    # the tests' own result.
-    if: >-
-      ${{ github.event_name != 'release' && !cancelled() &&
-      (needs.tests.result == 'success' || needs.tests.result == 'skipped') &&
-      (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    needs: tags
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -158,8 +218,22 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      TRIFOLIUM_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
+      # main for build_site.py, and each console's source at its own tag.
       - uses: actions/checkout@v5
+
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ needs.tags.outputs.release }}
+          path: _release
+
+      - if: needs.tags.outputs.prerelease != ''
+        uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ needs.tags.outputs.prerelease }}
+          path: _prerelease
 
       - uses: actions/configure-pages@v6
         id: pages
@@ -168,24 +242,40 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: trifolium/tools/console/package-lock.json
+          cache-dependency-path: |
+            _release/trifolium/tools/console/package-lock.json
+            _prerelease/trifolium/tools/console/package-lock.json
 
-      - name: Build the console
-        working-directory: trifolium/tools/console
-        env:
-          TRIFOLIUM_BUILD_COMMIT: ${{ github.sha }}
-          TRIFOLIUM_SITE_URL: ${{ steps.pages.outputs.base_url }}/
-          TRIFOLIUM_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-        run: |
-          npm ci
-          npm test
-          npm run build
-
-      - name: Assemble the site
+      # Stamped with the tag's own commit and date, so a redeploy does not change the page.
+      - name: The released site
         env:
           GH_TOKEN: ${{ github.token }}
-          TRIFOLIUM_BUILD_COMMIT: ${{ github.sha }}
-        run: python3 trifolium/tools/build_site.py --console trifolium/tools/console/dist/index.html --out _site
+          TRIFOLIUM_SITE_URL: ${{ steps.pages.outputs.base_url }}/
+        run: |
+          export TRIFOLIUM_BUILD_COMMIT=$(git -C _release rev-parse HEAD)
+          export TRIFOLIUM_BUILD_DATE=$(git -C _release log -1 --format=%cs)
+          (cd _release/trifolium/tools/console && npm ci && npm run build)
+          python3 trifolium/tools/build_site.py --out _site \
+            --console _release/trifolium/tools/console/dist/index.html
+
+      - name: The prerelease site
+        if: needs.tags.outputs.prerelease != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIFOLIUM_SITE_URL: ${{ steps.pages.outputs.base_url }}/prerelease/
+          TRIFOLIUM_PRERELEASE: ${{ needs.tags.outputs.prerelease }}
+        run: |
+          export TRIFOLIUM_BUILD_COMMIT=$(git -C _prerelease rev-parse HEAD)
+          export TRIFOLIUM_BUILD_DATE=$(git -C _prerelease log -1 --format=%cs)
+          (cd _prerelease/trifolium/tools/console && npm ci && npm run build)
+          python3 trifolium/tools/build_site.py --prerelease --out _site/prerelease \
+            --console _prerelease/trifolium/tools/console/dist/index.html
+
+      - name: The prerelease site, with nothing to test
+        if: needs.tags.outputs.prerelease == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 trifolium/tools/build_site.py --prerelease --out _site/prerelease
 
       - uses: actions/upload-pages-artifact@v5
         with:

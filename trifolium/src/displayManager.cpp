@@ -118,7 +118,7 @@ void DisplayManager::flushMailbox()
         display_.setCursor(0, 56);
         display_.setTextSize(1);
         display_.print("Trifolium v" + String(MAJOR_VERSION) + "." + String(MINOR_VERSION) + "." +
-                       String(PATCH_VERSION));
+                       String(PATCH_VERSION) + PRERELEASE_SUFFIX);
         display_.display();
     }
 }

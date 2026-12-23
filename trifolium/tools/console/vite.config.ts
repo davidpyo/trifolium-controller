@@ -31,7 +31,7 @@ const classicScriptTag = (): Plugin => ({
 // package.json sets "type": "module", so the config is ESM and __dirname does not exist.
 const here = fileURLToPath(new URL(".", import.meta.url));
 
-// Where this build came from, and where the published site is. The release workflow sets all four;
+// Where this build came from, and where the published site is. The release workflow sets these;
 // a local build stamps its own commit, marked as local, and points at the project's site.
 const gitCommit = (): string => {
   try {
@@ -45,6 +45,7 @@ const BUILD = {
   date: process.env.TRIFOLIUM_BUILD_DATE ?? new Date().toISOString().slice(0, 10),
   siteUrl: process.env.TRIFOLIUM_SITE_URL ?? "https://davidpyo.github.io/trifolium-controller/",
   repoUrl: process.env.TRIFOLIUM_REPO_URL ?? "https://github.com/davidpyo/trifolium-controller",
+  prerelease: process.env.TRIFOLIUM_PRERELEASE ?? "",
 };
 
 // Vite's watcher only covers this root, so an edit to a board or a blaster reaches the dev server

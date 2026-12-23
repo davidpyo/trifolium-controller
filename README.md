@@ -19,10 +19,10 @@ trifolium-controller
 
 ## Releases
 
- See https://github.com/davidpyo/trifolium-controller/releases for the firmware releases. A release is made automatically when the firmware version is bumped on `main`.
+ See https://github.com/davidpyo/trifolium-controller/releases for the firmware releases. New versions go out as release candidates first, which the [prerelease console](https://davidpyo.github.io/trifolium-controller/prerelease/) flashes. See [RELEASING.md](RELEASING.md) for how a release is made.
 
 ## See the wiki for more details about settings and development!
 
  https://github.com/davidpyo/trifolium-controller/wiki
 
- The pages live in [`trifolium/wiki/`](trifolium/wiki) and are published to the wiki from `main`, so edit them there, alongside the code they describe. An edit made in the Wiki tab is overwritten by the next publish.
+ The pages live in [`trifolium/wiki/`](trifolium/wiki) and are published to the wiki with each release, so edit them there, alongside the code they describe. An edit made in the Wiki tab is overwritten by the next publish.

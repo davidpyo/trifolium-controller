@@ -1,6 +1,6 @@
-# Tests every pull request, and any branch on request (Actions > CI > Run workflow). On main,
-# release-and-site.yml runs it as its first job, and nothing is released or deployed unless it
-# passes.
+# Tests every pull request, main as each one lands, and any branch on request (Actions > CI > Run
+# workflow). On a release tag, release-and-site.yml runs it first, and nothing is released unless it
+# passes. The run on main also fills the caches pull requests start from.
 #
 # console:   the web console's unit tests, build and smoke test.
 # firmware:  the pico build, the static checkers and the release tooling's self-tests.
@@ -12,6 +12,8 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
   workflow_call:
 
@@ -84,6 +86,7 @@ jobs:
         run: |
           python tools/check_deps.py --self-test
           python tools/release.py --self-test
+          python tools/build_site.py --self-test
           python tests/checks/check_bundle.py --self-test
           python tests/checks/check_reset.py --self-test
           python tests/checks/check_visibility.py --self-test
