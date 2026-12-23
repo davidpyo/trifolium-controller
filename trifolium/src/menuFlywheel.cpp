@@ -215,7 +215,7 @@ MenuItem* activeProfileRpmTarget()
     return activeProfile.rpmMode == RPM_STAGE ? &profileRpmStageSubmenu : &profileRpmCustomSubmenu;
 }
 static SecondsDisplayItem profileDwellItem("Dwell Time", "profile:dwellTime_ms",
-                                           &activeProfile.dwellTime_ms, 0, 10000, 1000, true);
+                                           &activeProfile.dwellTime_ms, 0, 10000, 500, true);
 static SecondsDisplayItem profileIdleItem("Idle Time", "profile:idleTime_ms",
                                           &activeProfile.idleTime_ms, 0, 60000, 1000, true);
 
