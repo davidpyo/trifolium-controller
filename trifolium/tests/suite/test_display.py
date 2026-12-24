@@ -68,7 +68,7 @@ def test_the_about_screen_has_room_for_the_longest_name_beside_the_logo(blaster)
     enter(b, "Advanced", "Device", "About")
     b.run_ms(100)
     panel = b.panel(pixels=True)
-    for text in ("WWWWWWWWWWWWWW", "Medium", "trifolium_v1_2", "any press = back"):
+    for text in ("WWWWWWWWWWWWWW", "Medium", "trifolium_v1_2", "0 shots", "any press = back"):
         assert panel.shows(text), panel.text
     check_golden("about", panel)
 

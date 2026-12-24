@@ -495,7 +495,8 @@ class Blaster:
             before = self._child_now
             reply = self._call("run", **params)
             self._child_now = reply["now_us"]
-            remaining -= max(self._child_now - before, 0)
+            # Never below zero: a flash write can carry a boot past the time asked for.
+            remaining = max(remaining - max(self._child_now - before, 0), 0)
             if reply["stopped"]:
                 if not self._stopped(reply):
                     return False

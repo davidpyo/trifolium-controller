@@ -26,7 +26,7 @@ import Typography from "@mui/material/Typography";
  * to reconstruct without opening the blaster - a setting can be re-tuned from memory, a pin number
  * cannot. "Everything" is last by breadth, and it still does not include the wiring.
  */
-export type ResetKind = "profile" | "device" | "wiring" | "everything";
+export type ResetKind = "profile" | "device" | "wiring" | "everything" | "shots";
 
 export interface ResetPlan {
   kind: ResetKind;
@@ -45,7 +45,19 @@ interface Copy {
   kept: string;
 }
 
+const COUNT_KEPT = "The lifetime shot count and the blaster note are kept.";
+
 export function resetCopy(plan: ResetPlan): Copy {
+  if (plan.kind === "shots") {
+    return {
+      title: "Reset the shot counter?",
+      word: "SHOTS",
+      severity: "warning",
+      action: "Reset shot counter",
+      lost: <>The lifetime shot count goes back to 0.</>,
+      kept: "Your settings, profiles, wiring and note are untouched.",
+    };
+  }
   if (plan.kind === "everything") {
     return {
       title: "Reset everything to defaults?",
@@ -61,7 +73,9 @@ export function resetCopy(plan: ResetPlan): Copy {
       // Says what it does not reach, because the word "everything" otherwise promises more than
       // the command does - the firmware preserves the wiring here exactly as it does for a device
       // reset, and someone who assumed otherwise would reset twice.
-      kept: "Your wiring and board still survive, by the same rule that protects them from a device reset. Clear the wiring separately if you want to set the pins up again from a board preset.",
+      kept:
+        "Your wiring and board still survive, by the same rule that protects them from a device reset. Clear the wiring separately if you want to set the pins up again from a board preset. " +
+        COUNT_KEPT,
     };
   }
   if (plan.kind === "wiring") {
@@ -76,7 +90,7 @@ export function resetCopy(plan: ResetPlan): Copy {
           asking which board it is, and loading that board&rsquo;s preset puts the pins back.
         </>
       ),
-      kept: "Tuning, profiles and every other device setting are untouched.",
+      kept: "Tuning, profiles and every other device setting are untouched. " + COUNT_KEPT,
     };
   }
   if (plan.kind === "device") {
@@ -88,11 +102,11 @@ export function resetCopy(plan: ResetPlan): Copy {
       lost: (
         <>
           Every device setting goes back to its factory value - the blaster name, display options,
-          shot counter, battery limits, solenoid timings and the rest.
+          shot counter settings, battery limits, solenoid timings and the rest.
         </>
       ),
       // Worth stating plainly: this is the firmware's own rule, not a promise the console invents.
-      kept: "Your wiring and board survive, because the device preserves everything with no on-screen row. Profiles are untouched - reset those separately.",
+      kept: "Your wiring and board survive, because the device preserves everything with no on-screen row. Profiles are untouched - reset those separately. " + COUNT_KEPT,
     };
   }
   return {
@@ -106,7 +120,7 @@ export function resetCopy(plan: ResetPlan): Copy {
         and per-motor tuning.
       </>
     ),
-    kept: "The other profile slots, your wiring and every device setting are untouched.",
+    kept: "The other profile slots, your wiring and every device setting are untouched. " + COUNT_KEPT,
   };
 }
 
@@ -137,8 +151,9 @@ export function ResetDialog({ plan, busy, onCancel, onConfirm }: ResetDialogProp
             {copy.kept}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            The device saves the change and restarts. This cannot be undone from here - use Save
-            first if you have not got a backup.
+            {plan.kind === "shots"
+              ? "This cannot be undone from here. Note the current count first if you may want it back."
+              : "The device saves the change and restarts. This cannot be undone from here - use Save first if you have not got a backup."}
           </Typography>
           <TextField
             size="small"

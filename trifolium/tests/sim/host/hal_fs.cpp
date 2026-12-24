@@ -5,6 +5,8 @@
 #include "hal/hal.h"
 
 #include <LittleFS.h>
+#include <set>
+#include <hardware/flash.h>
 
 FS LittleFS;
 
@@ -16,6 +18,9 @@ constexpr uint64_t kOpen_us = 300;
 constexpr uint64_t kWrite_us = 50000;
 constexpr uint64_t kMetadata_us = 20000;
 constexpr uint64_t kFormat_us = 500000;
+// Raw flash: a page program, and a sector erase.
+constexpr uint64_t kProgram_us = 1000;
+constexpr uint64_t kErase_us = 50000;
 
 // One change to flash about to land. Throws if the power goes first - and once it has gone, for
 // every change after.
@@ -32,7 +37,65 @@ void landWrite(uint64_t cost_us)
     }
     hal::detail::stall_us(cost_us);
 }
+// A raw sector's entry among the files. No LittleFS path starts with '@'.
+std::string rawSector(uint32_t offset)
+{
+    return "@flash/" + std::to_string(offset / FLASH_SECTOR_SIZE);
+}
+
+std::string& sectorData(uint32_t offset)
+{
+    std::string& data = hal::flash().files[rawSector(offset)];
+    data.resize(FLASH_SECTOR_SIZE, '\xFF');
+    return data;
+}
 } // namespace
+
+uintptr_t sim_xip_base()
+{
+    static uint8_t image[PICO_FLASH_SIZE_BYTES];
+    static std::set<uint32_t> filled; // sectors holding something the last time round
+    static bool blank = false;
+    if (!blank)
+        memset(image, 0xFF, sizeof(image));
+    blank = true;
+    const hal::detail::FakesOwnHeap fakes;
+    for (uint32_t sector : filled)
+        memset(image + sector * FLASH_SECTOR_SIZE, 0xFF, FLASH_SECTOR_SIZE);
+    filled.clear();
+    const auto& files = hal::flash().files;
+    for (auto it = files.lower_bound("@flash/"); it != files.end() && it->first[0] == '@'; ++it)
+    {
+        const uint32_t sector = std::stoul(it->first.substr(7));
+        memcpy(image + sector * FLASH_SECTOR_SIZE, it->second.data(),
+               std::min<size_t>(it->second.size(), FLASH_SECTOR_SIZE));
+        filled.insert(sector);
+    }
+    return (uintptr_t)image;
+}
+
+void flash_range_erase(uint32_t offset, size_t count)
+{
+    const hal::detail::FakesOwnHeap fakes;
+    for (size_t at = 0; at < count; at += FLASH_SECTOR_SIZE)
+    {
+        landWrite(kErase_us);
+        sectorData(offset + at).assign(FLASH_SECTOR_SIZE, '\xFF');
+    }
+}
+
+// Programming only ever clears bits, as NOR flash does.
+void flash_range_program(uint32_t offset, const uint8_t* data, size_t count)
+{
+    const hal::detail::FakesOwnHeap fakes;
+    for (size_t at = 0; at < count; at += FLASH_PAGE_SIZE)
+    {
+        landWrite(kProgram_us);
+        std::string& sector = sectorData(offset + at);
+        for (size_t i = 0; i < FLASH_PAGE_SIZE; i++)
+            sector[(offset + at) % FLASH_SECTOR_SIZE + i] &= (char)data[at + i];
+    }
+}
 
 namespace fs
 {
@@ -185,7 +248,9 @@ bool FS::format()
 {
     const hal::detail::FakesOwnHeap fakes;
     landWrite(kFormat_us);
-    hal::flash().files.clear();
+    // The filesystem's own area only: raw sectors lie outside it.
+    for (auto it = hal::flash().files.begin(); it != hal::flash().files.end();)
+        it = it->first[0] == '@' ? std::next(it) : hal::flash().files.erase(it);
     hal::flash().formatted = true;
     return true;
 }

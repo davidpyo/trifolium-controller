@@ -7,6 +7,7 @@
 #include "firingModeBehavior.h"
 #include "enumIds.h"
 #include "pinConflicts.h"
+#include "noteStore.h"
 
 // Written straight to Serial rather than built into an ArduinoJson document on purpose
 
@@ -390,6 +391,8 @@ void dumpSchema()
                          String(PATCH_VERSION));
     // Provenance the device never interprets; the console holds the presets to match it against.
     printField("boardId", deviceSettings.boardId.c_str());
+    // Also how the console knows this build keeps a shot total and a note.
+    printField("noteMaxBytes", (int64_t)NoteStore::MAX_BYTES);
     // The console needs a flag to branch on before it renders anything else, and it must not be
     // "boardId is set": that string is unvalidated, so a preset naming a board would otherwise
     // read as a device that is ready to drive pins.

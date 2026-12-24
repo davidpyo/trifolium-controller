@@ -125,14 +125,14 @@ export const isReply = (line: string): boolean =>
  *
  * A command naming a profile slot is matched on the slot too, since every slot answers with the same
  * `cmd`: reading the three slots in a row, a late `DUMP_PROFILE 0` would otherwise be taken for
- * slot 1's and show one slot's settings under another's name.
+ * slot 1's and show one slot's settings under another's name. SET_SHOTS takes a count, not a slot.
  */
 export const repliesTo = (command: string): ((line: string) => boolean) => {
   const [name, arg] = command.trim().split(/\s+/);
   const pattern = new RegExp(`"cmd"\\s*:\\s*"${name}"`);
   // \b so that slot 1 does not match the 1 leading "index":12 - there is no such slot today, but the
   // matcher should not be the reason for that.
-  const slot = /^\d+$/.test(arg ?? "") ? new RegExp(`"index"\\s*:\\s*${arg}\\b`) : null;
+  const slot = name !== "SET_SHOTS" && /^\d+$/.test(arg ?? "") ? new RegExp(`"index"\\s*:\\s*${arg}\\b`) : null;
   return (line) => isReply(line) && pattern.test(line) && (slot === null || slot.test(line));
 };
 

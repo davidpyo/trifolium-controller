@@ -1,5 +1,6 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import type { ShotCount } from "../../schema/types";
 import type { ResetKind } from "../ResetDialog";
 import { Page, PageHead, Panel } from "../shell/Shell";
 
@@ -10,10 +11,11 @@ export interface MaintenanceProps {
   live: boolean;
   busy: boolean;
   profileName: string;
+  shots: ShotCount | null;
   onReset: (kind: ResetKind) => void;
 }
 
-export function Maintenance({ live, busy, profileName, onReset }: MaintenanceProps) {
+export function Maintenance({ live, busy, profileName, shots, onReset }: MaintenanceProps) {
   const off = !live || busy;
   // Least destructive first, so the pointer travels further the more it costs.
   const resets: { kind: ResetKind; title: string; about: string }[] = [
@@ -49,7 +51,7 @@ export function Maintenance({ live, busy, profileName, onReset }: MaintenancePro
       />
       <Panel
         title="Danger zone"
-        lede="Least destructive first. Each asks you to type a word first."
+        lede="Least destructive first. Each asks you to type a word first. None of these clears the lifetime shot count or the blaster note."
         tone="danger"
       >
         {resets.map((r, i) => (
@@ -81,6 +83,40 @@ export function Maintenance({ live, busy, profileName, onReset }: MaintenancePro
             </Button>
           </Box>
         ))}
+      </Panel>
+      <Panel
+        title="Shot counter"
+        lede="The lifetime count survives every reset above, config restores and firmware updates. Only this button or a full flash erase clears it."
+      >
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr) auto",
+            gap: "8px 16px",
+            alignItems: "center",
+            px: 2,
+            py: 1.35,
+          }}
+        >
+          <Box>
+            <Box sx={{ fontWeight: 600 }}>
+              {shots ? `${shots.total.toLocaleString()} shots` : "Count not read"}
+            </Box>
+            <Box sx={{ color: "text.secondary", fontSize: 12.5 }}>
+              Sets the lifetime count back to 0, for a rebuilt blaster. Over serial,
+              SET_SHOTS followed by a number sets it to any value.
+            </Box>
+          </Box>
+          <Button
+            size="small"
+            variant="outlined"
+            color="error"
+            disabled={off || !shots}
+            onClick={() => onReset("shots")}
+          >
+            Reset shot counter…
+          </Button>
+        </Box>
       </Panel>
     </Page>
   );

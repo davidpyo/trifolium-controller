@@ -9,6 +9,8 @@
 
 static const unsigned long HW_DIAG_HOLD_MS = 1500;
 
+uint32_t lifetimeShots(); // main.cpp
+
 static void aboutFired()
 {
     // The provenance id, or a plain word when there is none: with no board table there is no
@@ -31,8 +33,10 @@ static void aboutFired()
     display.print(activeProfile.name);
     display.setCursor(TEXT_X, 29);
     display.print(version);
-    display.setCursor(0, 44);
+    display.setCursor(0, 40);
     display.print(wiring);
+    display.setCursor(0, 48);
+    display.print(String(lifetimeShots()) + " shots");
     display.setCursor(0, 56);
     display.print("any press = back");
     display.display();
