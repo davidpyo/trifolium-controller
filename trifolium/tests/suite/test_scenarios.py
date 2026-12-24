@@ -190,6 +190,19 @@ def test_a_rev_held_through_a_rampup_timeout_stays_down_until_it_is_released(bla
     assert b.run_until_peek("flywheelState", ACCELERATING, limit_ms=100)
 
 
+def test_a_rampup_timeout_cuts_the_throttle_to_zero_with_no_ramp_down(blaster):
+    b = blaster
+    b.wheel(3, loaded=0.5)
+    armed_v12(b)
+    b.press("rev")
+    assert b.run_until_peek("revSafetyLatched", True, limit_ms=700)
+    b.run_ms(2)
+    motors = b.peek("motors")
+    for i in (1, 3):
+        assert motors[i]["targetRPM"] == 0
+        assert motors[i]["PIDOutput"] == 0
+
+
 def test_an_esc_that_goes_silent_at_full_speed_stops_the_firing_until_rev_is_let_go(blaster):
     """motorRPM holds its last reading without new eRPM, so a browned-out ESC would otherwise read
     as at speed for good."""

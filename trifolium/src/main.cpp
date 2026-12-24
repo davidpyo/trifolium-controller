@@ -1783,8 +1783,8 @@ static void kickMotorsToIdle()
     }
 }
 
-// Ends a rev that cannot go on. The wheels take the ramp a released rev takes, with no dwell or
-// idle window, and no rev starts again until rev, the trigger and any console hold are let go.
+// Ends a rev that cannot go on. The wheels take the ramp a released rev takes (the rampup timeout
+// cuts them to zero instead), with no dwell or idle window, and no rev starts again until rev, the trigger and any console hold are let go.
 static void abortRev()
 {
     flywheelState = STATE_IDLE;
@@ -1991,9 +1991,15 @@ bool fwControlLoop()
         } else if (!behaviorFor(burstMode).managesOwnRevLifecycle() &&
                    loopStartTimer_us - revStartTime_us > deviceSettings.rampupTimeout_ms * 1000UL) {
             abortRev();
+            // No ramp: the throttle goes to zero on this tick.
+            enableFwControl = false;
             for (int i = 0; i < 4; i++) {
-                if (motorsEnabled[i] && (int32_t)motorArr[i].motorRPM <= atSpeedRpm(i)) {
-                    logger.warn("Motor ", i + 1, " failed to reach target speed! motorRPM=", motorArr[i].motorRPM, " firingRPM=", atSpeedRpm(i));
+                if (motorsEnabled[i]) {
+                    if ((int32_t)motorArr[i].motorRPM <= atSpeedRpm(i)) {
+                        logger.warn("Motor ", i + 1, " failed to reach target speed! motorRPM=", motorArr[i].motorRPM, " firingRPM=", atSpeedRpm(i));
+                    }
+                    motorArr[i].targetRPM = 0;
+                    motorArr[i].PIDOutput = 0;
                 }
             }
         }
