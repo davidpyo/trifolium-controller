@@ -3,8 +3,10 @@
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
+import zlib
 
 import pytest
 
@@ -167,3 +169,35 @@ def check_golden(name, panel):
         failed.parent.mkdir(parents=True, exist_ok=True)
         failed.write_text(actual, encoding="ascii", newline="\n")
         pytest.fail(f"{name} differs from its golden image; this run's is at {failed}\n{panel.ascii()}")
+
+
+# The shot count's raw flash, as src/shotStore.cpp lays it out: two sectors of 16-byte records just
+# below LittleFS, keyed in the simulator's flash by sector number.
+SHOT_SECTORS = ("@flash/381", "@flash/382")
+SHOT_SLOTS = 4096 // 16
+SHOT_MAGIC = 0x544F4853
+
+
+def shot_record(sequence, total):
+    body = struct.pack("<III", SHOT_MAGIC, sequence, total)
+    return body + struct.pack("<I", zlib.crc32(body))
+
+
+def shot_sector(*records):
+    return b"".join(records).ljust(4096, b"\xff")
+
+
+def shot_records(sector):
+    """Every whole record in a sector's bytes, as (sequence, total)."""
+    found = []
+    for at in range(0, len(sector or b""), 16):
+        magic, sequence, total, crc = struct.unpack("<IIII", sector[at:at + 16])
+        if magic == SHOT_MAGIC and crc == zlib.crc32(sector[at:at + 12]):
+            found.append((sequence, total))
+    return found
+
+
+def stored_shots(read):
+    """The newest total on flash, or None - `read` is a Blaster's flash_get."""
+    records = [r for name in SHOT_SECTORS for r in shot_records(read(name))]
+    return max(records)[1] if records else None

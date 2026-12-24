@@ -1,12 +1,15 @@
 #pragma once
 #include <Arduino.h>
 
-// The lifetime shot total, in a file of its own so that no factory reset or config load touches it.
+// The lifetime shot total, in two flash sectors of its own just below LittleFS, so that no factory
+// reset or config load touches it. Records are appended into erased space: a save programs one page,
+// about 3 ms at worst, and an erase (tens of ms, up to 400) is left for boot wherever it can be.
 namespace ShotStore
 {
-// 0 when nothing has been stored, or what was stored is not a number.
+// The newest total on flash, or 0 when there is none. Erases the sector not holding it, so call it
+// once, at boot, before the first save().
 uint32_t load();
 
-// True once the file reads back as `total`.
+// True once the new record reads back. Erases a sector first only when both have filled since boot.
 bool save(uint32_t total);
 } // namespace ShotStore

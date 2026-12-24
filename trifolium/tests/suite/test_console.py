@@ -23,7 +23,7 @@ import pytest
 
 pytest.importorskip("playwright")
 
-from helpers import SIM, differences, start_server  # noqa: E402
+from helpers import SIM, differences, start_server, stored_shots  # noqa: E402
 from playwright.sync_api import expect  # noqa: E402
 
 from trifolium_sim import PROJECT  # noqa: E402
@@ -1462,5 +1462,5 @@ def test_the_shot_count_shows_and_only_its_own_button_resets_it(page, serve):
     dialog = page.get_by_role("dialog", name="Reset the shot counter?")
     dialog.get_by_label("Type SHOTS to confirm").fill("shots")
     dialog.get_by_role("button", name="Reset shot counter").click()
-    served.until(lambda: served.flash("/lifetime.cnt") == b"0")
+    served.until(lambda: stored_shots(served.flash) == 0)
     expect(page.get_by_text("0 shots", exact=True)).to_be_visible()
