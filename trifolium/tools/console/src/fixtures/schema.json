@@ -2,6 +2,7 @@
   "cmd": "DUMP_SCHEMA",
   "fw": "2.3.0",
   "boardId": "trifolium_v1_2",
+  "noteMaxBytes": 200,
   "wiringConfigured": true,
   "deviceSchemaVersion": 3,
   "profileSchemaVersion": 2,

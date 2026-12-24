@@ -138,9 +138,17 @@ export interface FireModeCap {
   fields: FireModeCapField[];
 }
 
+/** DUMP_SHOTS: the lifetime count, and how much of it this power-on fired. */
+export interface ShotCount {
+  total: number;
+  session: number;
+}
+
 export interface Schema {
   cmd: "DUMP_SCHEMA";
   fw: string;
+  /** The longest note the blaster stores. Absent from firmware with no note or lifetime count. */
+  noteMaxBytes?: number;
   /**
    * Which preset the device's wiring says it came from, or "" for wiring nobody based on one.
    *

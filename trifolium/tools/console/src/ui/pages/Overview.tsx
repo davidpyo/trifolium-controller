@@ -2,7 +2,8 @@ import React from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import { getByKey } from "../../schema/keyPath";
-import type { BootStatus, Schema } from "../../schema/types";
+import type { BootStatus, Schema, ShotCount } from "../../schema/types";
+import { BlasterNote, type BlasterNoteProps } from "../BlasterNote";
 import { BootFaults } from "../BootFaults";
 import { CONFIG_ACCEPT, Chip, type LoadIntent } from "../TopBar";
 import { dropOutlineSx, useFileDrop } from "../FileDrop";
@@ -12,8 +13,8 @@ import { Page, PageHead, Panel } from "../shell/Shell";
 import type { ViewId } from "../shell/Nav";
 
 // The first page: which blaster this is, what each profile is set to, whether its last boot was
-// healthy, and the backups. Everything here is read from what the console already holds; nothing on
-// this page writes.
+// healthy, and the backups. Everything here is read from what the console already holds; the note is
+// the one thing this page writes.
 
 interface Mode {
   name?: string;
@@ -95,6 +96,8 @@ export interface OverviewProps {
   profiles: unknown[];
   profileName: (slot: number) => string;
   wiringLabel: string;
+  shots: ShotCount | null;
+  note: Omit<BlasterNoteProps, "maxBytes">;
   /** The slot the Profiles page is showing, which Back up and Restore offer for one profile. */
   slot: number;
   onGo: (view: ViewId, slot?: number) => void;
@@ -138,7 +141,7 @@ export function Overview(props: OverviewProps) {
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
           gap: 1.5,
           mb: 2.25,
         }}
@@ -167,6 +170,17 @@ export function Overview(props: OverviewProps) {
           s={live ? undefined : "Showing the sample config"}
         />
         <Stat
+          k="Lifetime shots"
+          v={props.shots ? props.shots.total.toLocaleString() : "Unknown"}
+          s={
+            props.shots
+              ? `${props.shots.session.toLocaleString()} since power-on`
+              : live
+                ? "Update the firmware to count them"
+                : "Connect a blaster to read it"
+          }
+        />
+        <Stat
           k="Battery"
           v={n ? `${n}S pack` : "Not set"}
           s={
@@ -178,6 +192,13 @@ export function Overview(props: OverviewProps) {
           }
         />
       </Box>
+
+      <Panel
+        title="Notes"
+        lede="Kept on the blaster through resets and firmware updates. Not part of backups."
+      >
+        <BlasterNote {...props.note} maxBytes={schema.noteMaxBytes ?? 200} />
+      </Panel>
 
       <Panel
         title="Profiles"

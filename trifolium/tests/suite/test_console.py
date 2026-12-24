@@ -1420,3 +1420,47 @@ def test_the_console_beside_the_panel_talks_to_the_same_blaster(page, serve):
     console = page.frame_locator("#console")
     console.get_by_role("button", name="Connect", exact=True).click()
     expect(console.get_by_text(re.compile(r"Connected · fw \d"))).to_be_visible(timeout=REBOOT_MS)
+
+
+def test_the_note_is_saved_from_the_overview_and_read_back_on_the_next_connect(page, serve):
+    served = serve()
+    connect(open_console(page, served))
+    box = page.get_by_role("textbox", name="Note")
+    save = page.get_by_role("button", name="Save note")
+    expect(box).to_have_value("")
+    expect(save).to_be_disabled()
+
+    box.fill("x" * 201)
+    expect(page.get_by_text("too long to save", exact=False)).to_be_visible()
+    expect(save).to_be_disabled()
+
+    text = 'Loaner "B"\nnew wheels, 4S only'
+    box.fill(text)
+    save.click()
+    served.until(lambda: served.flash("/note.txt") == text.encode())
+    expect(save).to_be_disabled()
+
+    page.reload()
+    connect(page)
+    expect(box).to_have_value(text)
+
+
+def test_the_shot_count_shows_and_only_its_own_button_resets_it(page, serve):
+    served = serve(device={"useRpmBaseShotCounter": False})  # a shot per push
+    served.wait_armed()
+    served.bench("tap", role="trigger", holdMs=100)
+    served.until(lambda: served.bench("extends")["at_us"])
+    served.run_for(1000)
+    fired = len(served.bench("extends")["at_us"])
+
+    connect(open_console(page, served))
+    expect(page.get_by_text(f"{fired} since power-on")).to_be_visible()
+
+    go(page, "Maintenance")
+    expect(page.get_by_text(f"{fired} shots", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Reset shot counter…").click()
+    dialog = page.get_by_role("dialog", name="Reset the shot counter?")
+    dialog.get_by_label("Type SHOTS to confirm").fill("shots")
+    dialog.get_by_role("button", name="Reset shot counter").click()
+    served.until(lambda: served.flash("/lifetime.cnt") == b"0")
+    expect(page.get_by_text("0 shots", exact=True)).to_be_visible()

@@ -18,7 +18,7 @@ import {
 import { needsPresetPicker } from "./schema/wiring";
 import { diagramForBoardId } from "./schema/wiringDiagrams";
 import { buildPatch, getByKey, setByKey } from "./schema/keyPath";
-import { walk, type BootStatus, type Schema, type SchemaNode } from "./schema/types";
+import {   ShotCount, walk, type BootStatus, type Schema, type SchemaNode } from "./schema/types";
 import { resolveVisibility } from "./schema/visibility";
 import { configFrom, SerialTransport, TIMEOUT_SCHEMA_MS, type LogLine } from "./serial/transport";
 import { bundleFilename, buildBundle, checkBundle, diffKeys, downloadJson } from "./config/bundle";
@@ -274,6 +274,10 @@ export function App() {
   const [settingUp, setSettingUp] = React.useState<Blaster | null>(null);
   /** The connected device's DUMP_BOOT, for the faults it recorded. Null while offline. */
   const [boot, setBoot] = React.useState<BootStatus | null>(null);
+  /** The connected blaster's lifetime count and note. Null offline, or on firmware with neither. */
+  const [shots, setShots] = React.useState<ShotCount | null>(null);
+  const [blasterNote, setBlasterNote] = React.useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
   /** A reset the user picked, held until they type its word. Null when no dialog is open. */
   const [pendingReset, setPendingReset] = React.useState<ResetPlan | null>(null);
   /** The PICOBOOT flasher. Openable offline, for a board already sitting in its bootloader. */
@@ -295,6 +299,9 @@ export function App() {
           setWiringByHand(false); // a different device may need the picker
           // Faults describe the boot of a device that is no longer attached.
           setBoot(null);
+          // The draft stays: a restart drops the port too, and typing should outlast it.
+          setShots(null);
+          setBlasterNote(null);
         },
         onRebooting: (reason) => onRebooting.current(reason),
       }),
@@ -423,6 +430,13 @@ export function App() {
     bootProblem.current =
       (bootStatus?.configFaults?.length ?? 0) > 0 || (next.pinConflicts?.length ?? 0) > 0;
 
+    const kept = next.noteMaxBytes !== undefined;
+    setShots(kept ? await transport.requestWhole<ShotCount>("DUMP_SHOTS") : null);
+    const noteReply = kept
+      ? await transport.requestWhole<{ note: string }>("DUMP_NOTE")
+      : null;
+    setBlasterNote(noteReply?.note ?? null);
+
     const readDevice = configFrom(dev ?? {});
     const read = restage(readDevice, loaded, keep);
     setSchema(next);
@@ -432,6 +446,19 @@ export function App() {
     setSlot(next.activeProfileIndex);
     setDirty(new Set(keep.map((s) => s.mark)));
     setLive(true);
+    return true;
+  };
+
+  const readShots = async () => {
+    const reply = await transport.request<ShotCount>("DUMP_SHOTS", undefined, { quiet: true });
+    if (reply) setShots(reply);
+  };
+
+  const saveNote = async (text: string) => {
+    const ack = await transport.command(`SET_NOTE ${JSON.stringify(text)}`);
+    if (!ack?.ok) return false;
+    setBlasterNote(text);
+    setNoteDraft(null);
     return true;
   };
 
@@ -695,12 +722,14 @@ export function App() {
       device: "FACTORY_RESET_DEVICE",
       wiring: "RESET_PINS",
       everything: "FACTORY_RESET_ALL",
+      shots: "SET_SHOTS 0",
     };
     const LABELS: Record<ResetKind, string> = {
       profile: `${plan.profileName ?? "Profile"} reset`,
       device: "Device settings reset",
       wiring: "Wiring cleared",
       everything: "Everything reset",
+      shots: "Shot counter reset",
     };
     const command = COMMANDS[plan.kind];
     const label = LABELS[plan.kind];
@@ -709,6 +738,12 @@ export function App() {
     try {
       const ack = await transport.command(command);
       if (!ack?.ok) return;
+      // No restart and no setting moved, so staged edits stand.
+      if (plan.kind === "shots") {
+        note("ok", label);
+        await readShots();
+        return;
+      }
       // The reset is on disk and the form still holds what was there before it, so every pending
       // edit now describes a device that no longer exists. readSchemaAndValues() replaces the lot.
       setDirty(new Set());
@@ -1210,6 +1245,10 @@ export function App() {
   );
 
   React.useEffect(() => remember(VIEW_KEY, view), [view]);
+  // The count moves while the blaster is used, so it is asked again on arriving where it shows.
+  React.useEffect(() => {
+    if (live && !busy && shots && (view === "overview" || view === "maint")) void readShots();
+  }, [view]);
   React.useEffect(() => remember(WIRING_VIEW_KEY, wiringView), [wiringView]);
   React.useEffect(() => remember(LOG_KEY, logOpen ? "open" : "folded"), [logOpen]);
   React.useEffect(() => remember(LOG_HEIGHT_KEY, String(logHeight)), [logHeight]);
@@ -1573,6 +1612,8 @@ export function App() {
             profiles={profiles}
             profileName={profileName}
             wiringLabel={wiringName}
+            shots={shots}
+            note={{ note: blasterNote, draft: noteDraft, onDraft: setNoteDraft, onSave: saveNote }}
             slot={slot}
             onGo={go}
             onSaveBundle={saveBundleFile}
@@ -1957,7 +1998,13 @@ export function App() {
 
       case "maint":
         return (
-          <Maintenance live={live} busy={busy} profileName={profileName(slot)} onReset={askReset} />
+          <Maintenance
+            live={live}
+            busy={busy}
+            profileName={profileName(slot)}
+            shots={shots}
+            onReset={askReset}
+          />
         );
 
       case "raw":

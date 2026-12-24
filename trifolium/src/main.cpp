@@ -17,6 +17,7 @@
 #include "menuCore.h" // motorRpmCeiling()
 #include "shotProfile.h"
 #include "profileStore.h"
+#include "shotStore.h"
 #include "deviceSettings.h"
 #include "deviceStore.h"
 #include "batteryMonitor.h"
@@ -99,6 +100,10 @@ bool updateRuntimeNow = false;
 uint32_t runtimeShotCounter = 0;
 uint32_t displayShotCounter = 0;
 uint8_t pendingShotDetections = 0;
+// The lifetime total on flash, and the runtimeShotCounter it already includes. Core 1's, like the
+// writes that move them.
+static uint32_t savedShots = 0;
+static uint32_t savedAtCount = 0;
 static const uint32_t kShotDetectionGraceMs = 250;
 
 // rebooting stuff
@@ -793,6 +798,7 @@ void setup()
     serialCommandsBegin();
 
     ProfileStore::begin();
+    savedShots = ShotStore::load();
     activeProfileIndex = ProfileStore::loadActiveProfileIndex();
     DeviceStore::LoadResult loaded = DeviceStore::loadDeviceSettings(deviceSettings);
     applyPrintTelemetry(); // as early as possible so logging behaves correctly for the rest of boot
@@ -2444,6 +2450,69 @@ static void persistSpeedPotWhenIdle()
         speedPotUnsaved = true;
 }
 
+uint32_t lifetimeShots()
+{
+    return savedShots + (runtimeShotCounter - savedAtCount);
+}
+
+// For SET_SHOTS. Shots not yet saved are dropped: `total` replaces the whole count.
+bool setLifetimeShots(uint32_t total)
+{
+    const uint32_t count = runtimeShotCounter;
+    if (!ShotStore::save(total))
+        return false;
+    savedShots = total;
+    savedAtCount = count;
+    return true;
+}
+
+static const uint32_t SHOTS_SETTLE_MS = 10000;
+
+// A switch or the console is asking for something, or the blaster is still doing it. Wheels held at
+// idle are not in use.
+bool blasterInUse()
+{
+    return (pinDefined(triggerSwitchPin) && triggerSwitch.isPressed()) ||
+           (pinDefined(revSwitchPin) && revSwitch.isPressed()) || serialRevHeld() ||
+           flywheelState != STATE_IDLE || shotsToFire != 0 || firing;
+}
+
+// Adds the shots since the last save to the stored total, after ten seconds with no shot, trigger or
+// rev - a LittleFS write parks both cores. `now` skips the wait, not a use still under way.
+static void persistShotsWhenIdle(bool now = false)
+{
+    static uint32_t seenCount = 0;
+    static uint32_t quietSince_ms = 0;
+
+    const uint32_t count = runtimeShotCounter; // one read, so a shot during the write stays unsaved
+    if (count == savedAtCount)
+        return;
+    const bool inUse = blasterInUse();
+    if (inUse || count != seenCount)
+    {
+        seenCount = count;
+        quietSince_ms = millis();
+    }
+    if (inUse || (!now && millis() - quietSince_ms < SHOTS_SETTLE_MS))
+        return;
+
+    const uint32_t total = savedShots + (count - savedAtCount);
+    if (!ShotStore::save(total))
+    {
+        quietSince_ms = millis(); // try again after another wait
+        return;
+    }
+    savedShots = total;
+    savedAtCount = count;
+    logger.info("Stored lifetime shots ", total);
+}
+
+// Ahead of a reboot the console asked for, which would drop what is still waiting to be saved.
+void flushShots()
+{
+    persistShotsWhenIdle(true);
+}
+
 // One line at boot and every 3 s after, from core 1, the only core that writes to Serial. Stops
 // once a host has spoken - a reader taking the first JSON line would otherwise capture this.
 static void announceUnconfigured()
@@ -2475,6 +2544,7 @@ void loop1()
         serviceMenuButton();
         persistFiringModeWhenIdle();
         persistSpeedPotWhenIdle();
+        persistShotsWhenIdle();
         return;
     }
 
@@ -2487,12 +2557,14 @@ void loop1()
 
         if (serviceMenuButton())
         {
+            persistShotsWhenIdle(true); // the menu can reboot, and nothing is saved while it is open
             runMenu();
             break; // menu closed - fall through and let loop1() re-enter fresh next tick
         }
 
         persistFiringModeWhenIdle();
         persistSpeedPotWhenIdle();
+        persistShotsWhenIdle();
 
         if (millis() - lastUpdated > 100 || updateRuntimeNow)
         {

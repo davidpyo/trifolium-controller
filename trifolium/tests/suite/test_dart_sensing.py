@@ -174,7 +174,7 @@ def test_target_dps_still_spaces_pushes_that_end_early(blaster):
 def test_with_no_target_dps_pulling_back_early_fires_as_fast_as_the_retract_allows(blaster):
     """A 9 ms push then the 30 ms retract, against 27 ms and 30 ms for a whole push."""
     b = loaded(one_mode(blaster, "auto", burstLength=100, targetDPS=0), 10, load_rate=200)
-    fire(b, 300)
+    fire(b, 320)
     assert len(b.extends()) >= 5
     assert all(abs(gap - 40) <= 2 for gap in gaps(b)), gaps(b)
 

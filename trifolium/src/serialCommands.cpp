@@ -11,6 +11,7 @@
 #include "deviceSettings.h"
 #include "deviceStore.h"
 #include "splashStore.h"
+#include "noteStore.h"
 #include "bitmaps.h" // splash - what DUMP_SPLASH reports when no custom one is set
 #include "bootStatus.h"
 #include "schemaDump.h"
@@ -45,6 +46,11 @@ extern bool revSafetyLatched;
 extern int16_t shotsToFire;
 extern volatile uint8_t serialRevMask;
 extern volatile uint32_t serialRevUntil_ms;
+extern uint32_t runtimeShotCounter;
+uint32_t lifetimeShots();
+bool setLifetimeShots(uint32_t total);
+bool blasterInUse();
+void flushShots();
 void runMotorTest(uint8_t motorIndex);                  // menuMotors.cpp
 void runMotorDirection(uint8_t motorIndex, bool reversed); // menuMotors.cpp
 
@@ -220,6 +226,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
+        flushShots();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -231,6 +238,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
+        flushShots();
         rp2040.rebootToBootloader();
     }
     else if (command == "REV_HOLD")
@@ -313,6 +321,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
+        flushShots();
         rebootReason = BootReason::TO_ESC_PASSTHROUGH;
         rp2040.reboot();
     }
@@ -325,6 +334,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
+        flushShots();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -346,6 +356,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
+        flushShots();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -360,6 +371,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
+        flushShots();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -373,6 +385,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
+        flushShots();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -448,6 +461,7 @@ void handleSerialCommands()
             SerialLock::printKept();
             Serial.flush();
             delay(100);
+            flushShots();
             rebootReason = BootReason::MENU;
             rp2040.reboot();
         }
@@ -456,6 +470,74 @@ void handleSerialCommands()
             ProfileStore::saveProfile(targetIndex, newSettings);
             ackOk("LOAD_PROFILE", targetIndex, false, false);
         }
+    }
+    else if (command == "DUMP_SHOTS")
+    {
+        Serial.print("{\"cmd\":\"DUMP_SHOTS\",\"ok\":true,\"total\":");
+        Serial.print(lifetimeShots());
+        Serial.print(",\"session\":");
+        Serial.print(runtimeShotCounter);
+        Serial.println("}");
+    }
+    else if (command == "SET_SHOTS")
+    {
+        // Ten digits at most, so strtoull cannot overflow before the range check.
+        bool digits = hasArgument && argument.length() <= 10;
+        for (size_t i = 0; digits && i < argument.length(); i++)
+            digits = isDigit(argument[i]);
+        const uint64_t total = digits ? strtoull(argument.c_str(), nullptr, 10) : 0;
+        if (!digits || total > UINT32_MAX)
+        {
+            ackError("SET_SHOTS", "needs a count, 0-4294967295");
+            return;
+        }
+        if (blasterInUse())
+        {
+            ackError("SET_SHOTS", "blaster busy");
+            return;
+        }
+        if (!setLifetimeShots((uint32_t)total))
+        {
+            ackError("SET_SHOTS", "could not write the count");
+            return;
+        }
+        ackOk("SET_SHOTS", -1, false, false);
+    }
+    else if (command == "DUMP_NOTE")
+    {
+        JsonDocument doc;
+        doc["cmd"] = "DUMP_NOTE";
+        doc["ok"] = true;
+        doc["note"] = NoteStore::load();
+        serializeJson(doc, Serial);
+        Serial.println();
+    }
+    else if (command == "SET_NOTE")
+    {
+        // The note as a JSON string, so that quotes and line breaks arrive on one command line.
+        JsonDocument doc;
+        if (deserializeJson(doc, argument) || !doc.is<const char*>())
+        {
+            ackError("SET_NOTE", "needs a quoted string");
+            return;
+        }
+        const char* text = doc.as<const char*>();
+        if (strlen(text) > NoteStore::MAX_BYTES)
+        {
+            ackError("SET_NOTE", "too long");
+            return;
+        }
+        if (blasterInUse())
+        {
+            ackError("SET_NOTE", "blaster busy");
+            return;
+        }
+        if (!NoteStore::save(text))
+        {
+            ackError("SET_NOTE", "could not write the note");
+            return;
+        }
+        ackOk("SET_NOTE", -1, false, false);
     }
     else if (command == "DUMP_BOOT")
     {
@@ -575,6 +657,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
+        flushShots();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
