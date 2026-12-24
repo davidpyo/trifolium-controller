@@ -1,7 +1,7 @@
 #include "types.h"
 
 #define MAJOR_VERSION 2
-#define MINOR_VERSION 3
+#define MINOR_VERSION 4
 #define PATCH_VERSION 0
 
 // "-rc.N" in a release candidate, which tools/release.py builds with -D PRERELEASE_RC=N, and empty
