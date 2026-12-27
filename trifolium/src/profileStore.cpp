@@ -282,6 +282,7 @@ void switchActiveProfile(uint8_t newIndex)
     saveActiveProfileIndex(newIndex);
     rebootReason = BootReason::MENU;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 } // namespace ProfileStore

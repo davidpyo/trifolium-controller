@@ -21,3 +21,5 @@ extern BootReason rebootReason;     // Reason for rebooting (can be set right be
 extern u8 rebootPassthroughExit;    // Which switch ends the ESC passthrough session being rebooted
                                     // into, as a bootButton_t, or kNoBootButton for none
 extern u64 powerOnResetMagicNumber; // Magic number to detect power-on reset (0xdeadbeefdeadbeef)
+
+void flushUsageRecords();

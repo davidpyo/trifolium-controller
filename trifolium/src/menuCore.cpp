@@ -546,6 +546,7 @@ void runMenu()
             logger.info("Menu: rebooting to apply changes");
             rebootReason = BootReason::MENU;
             delay(100);
+            flushUsageRecords();
             rp2040.reboot();
         }
     }

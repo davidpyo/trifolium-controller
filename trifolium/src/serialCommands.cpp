@@ -52,7 +52,6 @@ extern uint32_t runtimeShotCounter;
 uint32_t lifetimeShots();
 bool setLifetimeShots(uint32_t total);
 bool blasterInUse();
-void flushUsageRecords();
 bool serialRevHeld();
 void runMotorTest(uint8_t motorIndex);                  // menuMotors.cpp
 void runMotorDirection(uint8_t motorIndex, bool reversed); // menuMotors.cpp

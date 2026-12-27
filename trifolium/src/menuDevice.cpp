@@ -92,6 +92,7 @@ static void rebootNow()
 {
     rebootReason = BootReason::MENU;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem rebootItem("Reboot", rebootNow);
@@ -104,6 +105,7 @@ static void resetEverythingConfirmed()
     DeviceStore::saveDeviceSettings(DeviceStore::factoryResetSettings());
     rebootReason = BootReason::MENU;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem resetEverythingConfirmItem("Yes, Reset", resetEverythingConfirmed);
@@ -117,6 +119,7 @@ static void escPassthroughFired()
     rebootPassthroughExit = BOOT_BTN_MENU;
     rebootReason = BootReason::TO_ESC_PASSTHROUGH;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem escPassthroughItem("ESC Passthrough", escPassthroughFired);
@@ -136,6 +139,7 @@ static void bootloaderFired()
     display.println("to leave this mode.");
     display.display();
     delay(200); // let the message actually reach the panel before execution halts
+    flushUsageRecords();
     rp2040.rebootToBootloader();
 }
 static ActionItem bootloaderItem("Bootloader", bootloaderFired);
@@ -511,6 +515,7 @@ static void resetDeviceConfirmed()
     DeviceStore::saveDeviceSettings(DeviceStore::factoryResetSettings());
     rebootReason = BootReason::MENU;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem resetDeviceConfirmItem("Yes, Reset", resetDeviceConfirmed);
