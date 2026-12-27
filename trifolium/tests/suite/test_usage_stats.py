@@ -53,6 +53,27 @@ def test_reset_clears_the_records_on_flash(blaster):
     assert b.flash_json(STATS) == {"maxCurrent_mv": 0, "maxEscTemp_C": 0}
 
 
+def test_console_reboot_saves_a_pending_record_or_reset(blaster):
+    b = armed_v12(blaster, display=False)
+    b.esc_reply(1, edt="temperature", value=47)
+    b.run_ms(50)
+    assert b.flash_get(STATS) is None
+    assert b.command("REBOOT")["ok"]
+    assert b.run_until_reboot(2000) and b.wait_booted()
+    assert b.command("DUMP_STATS")["maxEscTemp_C"] == 47
+
+    b.press("rev")
+    b.run_ms(300)
+    assert b.command("RESET_STATS")["ok"]
+    assert b.flash_json(STATS)["maxEscTemp_C"] == 47
+    b.release("rev")
+    b.run_ms(2500)
+    assert b.flash_json(STATS)["maxEscTemp_C"] == 47
+    assert b.command("REBOOT")["ok"]
+    assert b.run_until_reboot(2000) and b.wait_booted()
+    assert b.command("DUMP_STATS")["maxEscTemp_C"] == 0
+
+
 def test_the_current_sense_reading_at_rest_is_not_a_record(blaster):
     b = armed_v12(blaster, display=False)
     b.analog(CURRENT_PIN, 310)

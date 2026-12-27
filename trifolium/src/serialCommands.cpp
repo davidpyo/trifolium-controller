@@ -52,7 +52,7 @@ extern uint32_t runtimeShotCounter;
 uint32_t lifetimeShots();
 bool setLifetimeShots(uint32_t total);
 bool blasterInUse();
-void flushShots();
+void flushUsageRecords();
 bool serialRevHeld();
 void runMotorTest(uint8_t motorIndex);                  // menuMotors.cpp
 void runMotorDirection(uint8_t motorIndex, bool reversed); // menuMotors.cpp
@@ -237,7 +237,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
-        flushShots();
+        flushUsageRecords();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -249,7 +249,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
-        flushShots();
+        flushUsageRecords();
         rp2040.rebootToBootloader();
     }
     else if (command == "REV_HOLD" || command == "REV_RENEW")
@@ -347,7 +347,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
-        flushShots();
+        flushUsageRecords();
         rebootReason = BootReason::TO_ESC_PASSTHROUGH;
         rp2040.reboot();
     }
@@ -360,7 +360,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
-        flushShots();
+        flushUsageRecords();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -382,7 +382,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
-        flushShots();
+        flushUsageRecords();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -397,7 +397,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
-        flushShots();
+        flushUsageRecords();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -411,7 +411,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
-        flushShots();
+        flushUsageRecords();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }
@@ -487,7 +487,7 @@ void handleSerialCommands()
             SerialLock::printKept();
             Serial.flush();
             delay(100);
-            flushShots();
+            flushUsageRecords();
             rebootReason = BootReason::MENU;
             rp2040.reboot();
         }
@@ -693,7 +693,7 @@ void handleSerialCommands()
         SerialLock::printKept();
         Serial.flush();
         delay(100);
-        flushShots();
+        flushUsageRecords();
         rebootReason = BootReason::MENU;
         rp2040.reboot();
     }

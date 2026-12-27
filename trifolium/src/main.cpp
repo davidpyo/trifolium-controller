@@ -2530,30 +2530,30 @@ static void persistShotsWhenIdle(bool now = false)
     logger.info("Stored lifetime shots ", total);
 }
 
-// Ahead of a reboot the console asked for, which would drop what is still waiting to be saved.
-void flushShots()
-{
-    persistShotsWhenIdle(true);
-}
-
 static const uint32_t STATS_SETTLE_MS = 5000;
 
 // Once the wheels have been stopped for 5 s, so a run of bursts costs one write, after it.
-static void persistStatsWhenIdle()
+static void persistStatsWhenIdle(bool now = false)
 {
     static uint32_t busyAt_ms = 0;
-    if (!driveTrainStopped())
+    if (blasterInUse() || !driveTrainStopped() || directMotorControlActive)
     {
         busyAt_ms = millis();
         return;
     }
-    if (!UsageStats::unsaved() || millis() - busyAt_ms < STATS_SETTLE_MS)
+    if (!UsageStats::unsaved() || (!now && millis() - busyAt_ms < STATS_SETTLE_MS))
         return;
     if (!UsageStats::save())
     {
         busyAt_ms = millis(); // tried again after another settle, not every pass
         logger.error("Could not store the usage stats");
     }
+}
+
+void flushUsageRecords()
+{
+    persistShotsWhenIdle(true);
+    persistStatsWhenIdle(true);
 }
 
 static void persistWhenIdle()
@@ -2606,7 +2606,7 @@ void loop1()
 
         if (serviceMenuButton())
         {
-            persistShotsWhenIdle(true); // the menu can reboot, and nothing is saved while it is open
+            flushUsageRecords(); // The menu can reboot and bypass the idle saves.
             runMenu();
             break; // menu closed - fall through and let loop1() re-enter fresh next tick
         }
