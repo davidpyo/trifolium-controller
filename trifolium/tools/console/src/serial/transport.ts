@@ -10,6 +10,7 @@
 // replies are matched on that rather than on shape - see repliesTo().
 
 import { serial as usbSerial } from "../vendor/web-serial-polyfill/dist/serial.js";
+import { isCaptureHeader, isCaptureRow } from "../rpm/parse";
 
 export type LogKind = "out" | "in" | "ok" | "err";
 
@@ -137,20 +138,65 @@ export const repliesTo = (command: string): ((line: string) => boolean) => {
 };
 
 /**
- * Why the device says it is about to reboot by itself, or null for any other line.
- *
- * A reboot a command asked for is acked with `rebooting`; one nobody asked for over serial - the RPM
- * log's, after its dump - is announced as `{"evt":"rebooting","reason":...}` instead.
+ * What the firmware's fire-ready test made of a capture's rev, printed after its rows: when it first
+ * passed in ms from the rev's start, the motor that got there last, and whether the rampup timeout
+ * ended the rev first. `readyMs` is null when the rev or the capture ended before the wheels were at
+ * speed.
  */
-export const rebootAnnouncement = (line: string): string | null => {
-  if (!line.startsWith("{") || !line.includes('"rebooting"')) return null;
+export interface CaptureReport {
+  readyMs: number | null;
+  slowestMotor: number | null;
+  timedOut: boolean;
+}
+
+/** An RPM capture as the device dumped it: the CSV, then the report. */
+export interface Capture {
+  csv: string;
+  report: CaptureReport;
+}
+
+/** The report closing a capture, or null for any other line. */
+export const captureReport = (line: string): CaptureReport | null => {
+  if (!line.startsWith('{"evt":"rpmCapture"')) return null;
   try {
-    const parsed = JSON.parse(line) as { evt?: unknown; reason?: unknown };
-    return parsed.evt === "rebooting" ? String(parsed.reason ?? "") : null;
+    const { readyMs, slowestMotor, timedOut } = JSON.parse(line) as CaptureReport;
+    return { readyMs, slowestMotor, timedOut };
   } catch {
     return null;
   }
 };
+
+/**
+ * Gathers each capture from its header to the report after its rows, and hands it over whole. Any
+ * other line in between - the other core's chatter - is left to the log.
+ */
+export class CaptureAssembler {
+  private lines: string[] | null = null;
+
+  constructor(private onCapture: (capture: Capture) => void) {}
+
+  /** Whether the line was a capture's. */
+  take(line: string): boolean {
+    if (isCaptureHeader(line)) {
+      this.lines = [line];
+      return true;
+    }
+    if (!this.lines) return false;
+    if (isCaptureRow(line)) {
+      this.lines.push(line);
+      return true;
+    }
+    const report = captureReport(line);
+    if (!report) return false;
+    this.onCapture({ csv: this.lines.join("\n"), report });
+    this.lines = null;
+    return true;
+  }
+
+  reset() {
+    this.lines = null;
+  }
+}
 
 const WHOLE_ATTEMPTS = 3;
 
@@ -214,8 +260,8 @@ class LineBreakTransformer implements Transformer<string, string> {
 export interface TransportEvents {
   onLog?: (line: LogLine) => void;
   onDisconnect?: (reason: string) => void;
-  /** After an announced reboot has torn the connection down, keeping the port to reopen. */
-  onRebooting?: (reason: string) => void;
+  /** Each RPM capture, once its report has arrived. */
+  onCapture?: (capture: Capture) => void;
 }
 
 export class SerialTransport {
@@ -230,6 +276,7 @@ export class SerialTransport {
   private rebootedPort: Port | null = null;
   /** A reopen that only the user's Connect can finish: Android's permission ends with the reboot. */
   private reconnectWaiter: ((ok: boolean) => void) | null = null;
+  private captures = new CaptureAssembler((capture) => this.events.onCapture?.(capture));
 
   constructor(private events: TransportEvents = {}) {}
 
@@ -468,6 +515,7 @@ export class SerialTransport {
       this.reader = null;
       this.writer = null;
       this.port = null;
+      this.captures.reset();
       this.readableClosed = null;
       this.log("err", reason);
       this.events.onDisconnect?.(reason);
@@ -483,6 +531,8 @@ export class SerialTransport {
         if (done) break;
         const line = (value ?? "").trim();
         if (!line) continue;
+        // A capture goes to onCapture whole rather than into the log line by line.
+        if (this.captures.take(line)) continue;
 
         // Anything not claimed by a waiting caller is device chatter worth showing - except the acks
         // of a command sent quietly, which say only that it was taken again.
@@ -494,15 +544,6 @@ export class SerialTransport {
           resolve(line);
           return false;
         });
-
-        const reason = rebootAnnouncement(line);
-        if (reason !== null) {
-          // The same teardown a rebooting ack gets, so reopenAfterReboot() has the port to retry.
-          void this.disconnect("Device is rebooting.", true).then(() =>
-            this.events.onRebooting?.(reason),
-          );
-          return;
-        }
       }
     } catch {
       // Expected on disconnect() cancelling the reader, or the device rebooting mid-session.

@@ -18,6 +18,7 @@
 #include "schemaDump.h"
 #include "gpioReport.h"
 #include "flywheelMotor.h"
+#include "rpmLogger.h"
 #include "enumIds.h" // kBurstModeIds - DUMP_MOTORS names the live mode rather than numbering it
 
 // Owned by main.cpp - the live config these commands read and write.
@@ -54,6 +55,8 @@ bool blasterInUse();
 void flushShots();
 void runMotorTest(uint8_t motorIndex);                  // menuMotors.cpp
 void runMotorDirection(uint8_t motorIndex, bool reversed); // menuMotors.cpp
+extern volatile bool directMotorControlActive;
+extern RpmLogger rpmLogger;
 
 // How long one REV_HOLD keeps the rev up. The console renews it well inside this, so a closed tab or
 // a pulled cable lets go within it.
@@ -184,6 +187,12 @@ void handleSerialCommands()
     // this function's line-oriented reads don't steal bytes from that binary protocol.
     if (bootReason == BootReason::TO_ESC_PASSTHROUGH)
         return;
+
+    // A full RPM capture goes out between commands, from this core, so the control loop never
+    // waits on the port. Not while this core drives the ESCs itself (the menu's motor actions):
+    // the pause would starve them of frames.
+    if (!directMotorControlActive)
+        rpmLogger.sendIfFull();
 
     if (!Serial.available())
         return;

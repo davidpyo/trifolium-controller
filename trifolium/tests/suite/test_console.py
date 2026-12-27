@@ -395,8 +395,7 @@ def test_an_rpm_capture_from_a_rev_saves_and_charts_by_itself_at_the_published_l
     # Named to the second, so captures a minute apart never collide.
     stamped = re.compile(r"rpm-capture-\d{4}(-\d\d){2}_\d\d(-\d\d){2}\.csv")
     assert stamped.fullmatch(download.value.suggested_filename)
-    expect(page.get_by_text("RPM capture finished - device is back.")).to_be_visible(
-        timeout=REBOOT_MS)
+    expect(page.get_by_text("RPM capture finished.")).to_be_visible()
     expect(page.get_by_text(re.compile(r"Connected · fw \d"))).to_be_visible()
 
     go(page, "RPM capture")
@@ -422,8 +421,7 @@ def test_holding_rev_in_the_console_takes_a_capture(page, serve):
     page.mouse.down()
     served.run_for(1500)
     page.mouse.up()
-    expect(page.get_by_text("RPM capture finished - device is back.")).to_be_visible(
-        timeout=REBOOT_MS)
+    expect(page.get_by_text("RPM capture finished.")).to_be_visible()
     length = served.settings()["rpmLogLength"]
     expect(page.get_by_text(re.compile(rf"^2 motors, {length} samples"))).to_be_visible()
 
@@ -440,8 +438,7 @@ def test_a_capture_with_the_first_motor_left_out_still_charts(page, serve):
     page.mouse.down()
     served.run_for(1500)
     page.mouse.up()
-    expect(page.get_by_text("RPM capture finished - device is back.")).to_be_visible(
-        timeout=REBOOT_MS)
+    expect(page.get_by_text("RPM capture finished.")).to_be_visible()
     expect(page.get_by_text(re.compile(r"^2 motors, \d+ samples"))).to_be_visible()
     expect(page.get_by_text("(charting 0)")).to_have_count(0)
     longest = page.evaluate(

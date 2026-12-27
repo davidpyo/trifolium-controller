@@ -121,7 +121,7 @@ describe("RevHold", () => {
     expect(button().disabled).toBe(false);
   });
 
-  it("stops renewing without a release when the blaster restarts at the end of a capture", async () => {
+  it("stops renewing without a release when the device disconnects", async () => {
     const a = api();
     await mount(a);
     fire(button(), "pointerdown");

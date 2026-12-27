@@ -387,11 +387,28 @@ static bool wheelsAtSpeed()
     return true;
 }
 
+// The enabled motor furthest short of its at-speed RPM, or -1 when none is.
+static int8_t laggingMotor()
+{
+    int8_t lagging = -1;
+    int32_t worstShortfall = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        const int32_t shortfall = atSpeedRpm(i) - (int32_t)motorArr[i].motorRPM;
+        if (motorsEnabled[i] && revsMotor(i) && shortfall >= worstShortfall)
+        {
+            lagging = i;
+            worstShortfall = shortfall;
+        }
+    }
+    return lagging;
+}
+
 void logData()
 {
-    // record() is a no-op unless a capture is currently armed (startCapture() succeeded and
-    // hasn't been dumped yet) - no separate deviceSettings.useRpmLogging check needed here.
-    rpmLogger.record(motorArr, motorsEnabled, batteryMonitor->getVoltage_mv());
+    // record() is a no-op unless a capture is recording (startCapture() succeeded and it is not
+    // full yet) - no separate deviceSettings.useRpmLogging check needed here.
+    rpmLogger.record(motorArr, batteryMonitor->getVoltage_mv());
 }
 
 // call this whenever a shot is detected/fired, regardless of which detection method triggered it
@@ -1901,9 +1918,9 @@ bool fwControlLoop()
             resetFWControl();
             if (deviceSettings.useRpmLogging)
             {
-                if (!rpmLogger.startCapture(deviceSettings.rpmLogLength, currentAdcPin))
-                    logger.error(
-                        "RPM logging: capture buffer allocation failed, skipping this rev");
+                if (const char* skipped = rpmLogger.startCapture(deviceSettings.rpmLogLength,
+                                                                 currentAdcPin, motorsEnabled))
+                    logger.error("RPM logging: ", skipped, ", skipping this rev");
             }
         }
         else if ((time_ms < lastRevTime_ms + dwellTime_ms && lastRevTime_ms > 0) ||
@@ -1992,6 +2009,11 @@ bool fwControlLoop()
                                     : (rpmScale_ >= 0.0f) ? (uint32_t)(motorArr[i].revRPM * rpmScale_)
                                                           : motorArr[i].revRPM;
 
+        // A capture records when the wheels got to speed, and which got there last.
+        if (rpmLogger.recording())
+            rpmLogger.noteSpinup(wheelsAtSpeed(), laggingMotor(),
+                                 (loopStartTimer_us - revStartTime_us) / 1000);
+
         // If all motors are at target RPM, update the blaster's state to FULLSPEED.
         if (wheelsAtSpeed()) {
             flywheelState = STATE_FULLSPEED;
@@ -2011,6 +2033,7 @@ bool fwControlLoop()
                     motorArr[i].PIDOutput = 0;
                 }
             }
+            rpmLogger.noteTimeout();
         }
 
         break;
@@ -2174,21 +2197,6 @@ bool fwControlLoop()
 
     logData();
 
-    // Held off while the port is busy with a reply. Skipping a tick is free - the capture waits.
-    if (rpmLogger.armed() && SerialLock::tryHold())
-    {
-        const bool dumped = rpmLogger.dumpIfReady(motorsEnabled);
-        SerialLock::release();
-        if (dumped)
-        {
-            logger.info("RPM log dump complete, rebooting now as part of normal RPM logging - this "
-                        "is expected");
-            SerialLock::hold();
-            Serial.println("{\"evt\":\"rebooting\",\"reason\":\"rpmLog\"}");
-            Serial.flush();
-            rp2040.reboot();
-        }
-    }
     // update pusher driver
     pusher->update();
 

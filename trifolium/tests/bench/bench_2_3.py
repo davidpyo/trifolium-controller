@@ -485,7 +485,7 @@ def step10(link):
         return
     if device.get("useRpmLogging"):
         H.results.setdefault(10, []).append(("RPM Logging off", None, "it is on"))
-        print("    [SKIP] turn RPM Logging off first: every rev would restart the blaster")
+        print("    [SKIP] turn RPM Logging off first: a capture can delay serial replies")
         return
     if H.OPTS.skip_manual or not sys.stdin.isatty():
         H.results.setdefault(10, []).append(("a person at the blaster", None, "unattended"))

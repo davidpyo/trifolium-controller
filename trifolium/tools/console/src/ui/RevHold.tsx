@@ -109,7 +109,6 @@ export function RevHold({ api, live }: RevHoldProps) {
     };
   }, [stop]);
 
-  // A capture restarts the blaster when it is done: the port is gone, so there is nobody to tell.
   React.useEffect(() => {
     if (!live) stop(false);
   }, [live, stop]);

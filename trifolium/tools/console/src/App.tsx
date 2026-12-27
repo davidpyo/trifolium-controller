@@ -27,11 +27,17 @@ import {
   type UsageStats,
 } from "./schema/types";
 import { resolveVisibility } from "./schema/visibility";
-import { configFrom, SerialTransport, TIMEOUT_SCHEMA_MS, type LogLine } from "./serial/transport";
+import {
+  configFrom,
+  SerialTransport,
+  TIMEOUT_SCHEMA_MS,
+  type Capture,
+  type LogLine,
+} from "./serial/transport";
 import { bundleFilename, buildBundle, checkBundle, diffKeys, downloadJson } from "./config/bundle";
 import { withBootRules } from "./schema/bootRules";
 import { blasterLoads, schemaMismatch, type Blaster } from "./config/blasters";
-import { LOG_LINE_CAP, extractRpmCsv, wholeRows } from "./rpm/parse";
+import { wholeRows } from "./rpm/parse";
 import { compareVersions } from "./firmware/releases";
 import { applyLayout } from "./ui/applyLayout";
 import { listChanges, marksToRevert, sectionSummary, splitMark, type Change } from "./ui/changes";
@@ -155,6 +161,9 @@ const OFFLINE_DEVICE = {
   ...(OFFLINE_PRESET?.wiring ?? {}),
 };
 
+/** The device log keeps the newest this many lines. */
+const LOG_LINES = 1000;
+
 /** Device keys edited on the Wiring page, whose edits count there rather than under Blaster. */
 const WIRING_KEYS = new Set([
   ...(DEVICE_LAYOUT.find((s) => s.label === "Wiring")?.keys ?? []),
@@ -240,9 +249,6 @@ export function App() {
   });
   const [dirty, setDirty] = React.useState<Set<string>>(new Set());
   const [log, setLog] = React.useState<LogLine[]>([]);
-  // Read when a capture's restart is over, which is several renders after its lines arrived.
-  const logRef = React.useRef(log);
-  logRef.current = log;
   /** The RPM capture page's box: held here so a finished capture lands in it from any page. */
   const [rpmText, setRpmText] = React.useState("");
   /** Save CSV files: every finished capture downloads as it arrives, whichever page is open. */
@@ -299,12 +305,12 @@ export function App() {
   /** The last read found boot faults or a resolved pin conflict, which Overview explains. */
   const bootProblem = React.useRef(false);
 
-  // The transport is built once, so it reaches afterReboot() - rebuilt every render - through this.
-  const onRebooting = React.useRef<(reason: string) => void>(() => {});
+  // The transport is built once, so it reaches state - rebuilt every render - through this.
+  const onCapture = React.useRef<(capture: Capture) => void>(() => {});
   const transport = React.useMemo(
     () =>
       new SerialTransport({
-        onLog: (line) => setLog((prev) => [...prev.slice(-(LOG_LINE_CAP - 1)), line]),
+        onLog: (line) => setLog((prev) => [...prev.slice(-(LOG_LINES - 1)), line]),
         onDisconnect: () => {
           setLive(false);
           setWiringByHand(false); // a different device may need the picker
@@ -315,24 +321,20 @@ export function App() {
           setBlasterNote(null);
           setStats(null);
         },
-        onRebooting: (reason) => onRebooting.current(reason),
+        onCapture: (capture) => onCapture.current(capture),
       }),
     [],
   );
+  // A capture can arrive while any page is open.
+  onCapture.current = (capture) => {
+    setRpmText(capture.csv);
+    if (autoSaveCaptures) downloadCsv(wholeRows(capture.csv).csv);
+    note("ok", "RPM capture finished.");
+  };
 
   const note = (kind: LogLine["kind"], text: string) =>
     setLog((prev) => [...prev, { kind, text, at: Date.now() }]);
 
-  // Only the device's own lines. Our "> COMMAND" echoes would break the contiguous-numeric-rows scan
-  // that finds a CSV capture.
-  const deviceLogText = React.useMemo(
-    () =>
-      log
-        .filter((l) => l.kind === "in")
-        .map((l) => l.text)
-        .join("\n"),
-    [log],
-  );
 
   /**
    * The schema as it applies to the values in the form right now.
@@ -629,33 +631,13 @@ export function App() {
    * back as a USB mass-storage drive with no serial port at all, so there is nothing to reconnect
    * to and pretending otherwise would just time out.
    */
-  const afterReboot = async (label: string, capture = false) => {
+  const afterReboot = async (label: string) => {
     if ((await transport.reopenAfterReboot()) && (await transport.waitReady())) {
       setLive(true);
       if (await readSchemaAndValues()) note("ok", `${label} - device is back.`);
-      if (capture) loadCapture();
       return;
     }
     note("err", `${label}, but the device did not come back. Reconnect when it has restarted.`);
-  };
-  onRebooting.current = (reason) =>
-    void afterReboot(
-      reason === "rpmLog" ? "RPM capture finished" : "The device restarted",
-      reason === "rpmLog",
-    );
-
-  /** The newest capture in the device log, into the RPM capture page. */
-  const loadCapture = () => {
-    const csv = extractRpmCsv(
-      logRef.current
-        .filter((l) => l.kind === "in")
-        .map((l) => l.text)
-        .join("\n"),
-    );
-    if (!csv) return;
-    setRpmText(csv);
-    if (autoSaveCaptures) downloadCsv(wholeRows(csv).csv);
-    note("ok", "The capture is on the RPM capture page.");
   };
 
   // Connected to firmware that has the motor and rev commands.
@@ -1981,7 +1963,6 @@ export function App() {
                   schema={resolved}
                   device={device}
                   onEdit={onEdit}
-                  logText={deviceLogText}
                   capturing={getByKey(device, "device:useRpmLogging") === true}
                   text={rpmText}
                   onText={setRpmText}

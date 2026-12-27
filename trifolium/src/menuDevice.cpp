@@ -308,8 +308,6 @@ static constexpr VisibilityTerm kUsesRpmShotCounterTerms[] = {
     {"device:useRpmBaseShotCounter", "true", false}};
 static constexpr VisibilityCondition kUsesRpmShotCounter = {kUsesRpmShotCounterTerms, 1};
 
-// The RPM capture: a rev fills a fixed-length buffer, dumps it as CSV and then reboots (main.cpp).
-// The toggle has an OLED row so that reboot-every-rev loop is escapable without a host.
 // Non-static: menuMotors.cpp puts this row in the Motors & PID submenu.
 ToggleItem rpmLoggingItem("RPM Logging", "device:useRpmLogging",
                                  &deviceSettings.useRpmLogging);

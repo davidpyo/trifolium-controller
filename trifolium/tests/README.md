@@ -132,9 +132,6 @@ nothing can connect. Port 5334 takes one JSON request per line for the bench: `p
 off the blaster's flash. Its ESCs start up as the measured blaster's do; `--instant-escs` makes them
 answer at once, which is how the suite's own `serve.py` tests run it.
 
-pyserial's `socket://` `read()` discards the bytes it has gathered when the connection closes during
-the call, and a capture dump always ends in a reboot. Read one with a plain socket.
-
 ## The simulator panel
 
 With `serve.py` running, **http://127.0.0.1:5336/** is a blaster to use by hand:
@@ -181,7 +178,7 @@ tried against `serve.py` before a bench session; the walk's docstring says how.
 lower target, spin-down, a burst of single shots, and full auto, three runs each. Each capture is the
 firmware's own RPM log, the 2 s from a rev's start, saved with the setup into
 `config_dumps/rpm_<date>_<time>/`. It sets up the running profile for each scenario and puts it back
-afterwards. A capture restarts at any rev that begins from idle, including a SEMI pull after a shot,
+afterwards. A new capture starts at any rev that begins from idle, including a SEMI pull after a shot,
 which is why the shots are one pull of a burst of three.
 
 ## How faithful the simulator is
