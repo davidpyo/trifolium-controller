@@ -82,6 +82,7 @@ export interface RpmLogProps {
   onAutoSave: (on: boolean) => void;
   /** A held Rev button for step 2, or null where the firmware has no command for it. */
   revHold: React.ReactNode;
+  updateRequired: boolean;
 }
 
 /** One step of a capture, numbered, green once it is done. */
@@ -138,6 +139,7 @@ export function RpmLog({
   autoSave,
   onAutoSave,
   revHold,
+  updateRequired,
 }: RpmLogProps) {
   const [trim, setTrim] = React.useState(true);
   const [showThrottle, setShowThrottle] = React.useState(true);
@@ -251,45 +253,43 @@ export function RpmLog({
   return (
     <Stack spacing={1} {...dropProps} sx={dropOutlineSx(over)}>
       <DropLabel over={over} label="Drop a .csv capture here" />
-      {/*
-        A capture in three steps, on the page that charts it. Logging is a stored setting, staged and
-        written like any other, and it stays on until it is switched off: each switch is a flash
-        write, so the console never turns it on or off by itself. DEVICE_LAYOUT claims both keys as
-        RENDERED_ELSEWHERE so they do not also fall through into "Other settings".
-      */}
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)" },
-          border: 1,
-          borderColor: "divider",
-          borderRadius: 1,
-        }}
-      >
-        <Step n={1} title="RPM logging" done={capturing}>
-          Saved like any setting, so it stays on until you turn it off. Write it to start capturing.
-          {captureNodes.length > 0 && (
-            <Box sx={{ ...ROWS_SX, gridTemplateColumns: "1fr", mt: 0.5 }}>
-              {captureNodes.map((node) => (
-                <Field
-                  key={node.key}
-                  node={node}
-                  value={getByKey(device, node.key!)}
-                  onChange={(next) => onEdit(node.key!, next)}
-                />
-              ))}
-            </Box>
-          )}
-        </Step>
-        <Step n={2} title="Rev">
-          Pull the rev or the trigger, or hold the button below. Every rev records a capture.
-          {revHold}
-        </Step>
-        <Step n={3} title="Read">
-          A finished capture charts here by itself. Rev again for another, and turn logging off when
-          you are done.
-        </Step>
-      </Box>
+      {updateRequired ? (
+        <Typography>Capturing from the blaster requires firmware 2.4.0 or later. Update in Firmware.</Typography>
+      ) : (
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)" },
+            border: 1,
+            borderColor: "divider",
+            borderRadius: 1,
+          }}
+        >
+          <Step n={1} title="RPM logging" done={capturing}>
+            Saved like any setting, so it stays on until you turn it off. Write it to start capturing.
+            {captureNodes.length > 0 && (
+              <Box sx={{ ...ROWS_SX, gridTemplateColumns: "1fr", mt: 0.5 }}>
+                {captureNodes.map((node) => (
+                  <Field
+                    key={node.key}
+                    node={node}
+                    value={getByKey(device, node.key!)}
+                    onChange={(next) => onEdit(node.key!, next)}
+                  />
+                ))}
+              </Box>
+            )}
+          </Step>
+          <Step n={2} title="Rev">
+            Pull the rev or the trigger, or hold the button below. Every rev records a capture.
+            {revHold}
+          </Step>
+          <Step n={3} title="Read">
+            A finished capture charts here by itself. Rev again for another, and turn logging off when
+            you are done.
+          </Step>
+        </Box>
+      )}
 
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
         <Button size="small" variant="outlined" onClick={() => fileRef.current?.click()}>

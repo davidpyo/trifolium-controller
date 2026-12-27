@@ -86,10 +86,10 @@ Settings survive a flash: they live in the board's own storage, not the firmware
 
 ## RPM captures
 
-The **RPM capture** page takes you through it in three steps:
+Capturing from the blaster requires firmware 2.4.0 or later. The **RPM capture** page takes you through it in three steps:
 
 1. Turn on **RPM Logging** and write it. It is a saved setting, also on the OLED under Motors & PID, and it stays on until you turn it off.
-2. Rev the blaster. The blaster starts a capture when you rev and sends it once full. On firmware 2.3.0 and later you can also rev it from the page: hold **Hold to rev**, with the motors to spin ticked. It revs only while the button is held down. Letting go, moving off the button, switching to another window or tab, or the connection dropping all stop it within a third of a second. It is off while the blaster's menu is open or it is in SAFE, and there is no fire button: a dart only goes if you pull the trigger yourself, and not at all with some motors unticked.
+2. Rev the blaster. The blaster starts a capture when you rev and sends it once full. You can also rev it from the page: hold **Hold to rev**, with the motors to spin ticked. It revs only while the button is held down. Letting go, moving off the button, switching to another window or tab, or the connection dropping all stop it within a third of a second. It is off while the blaster's menu is open or it is in SAFE, and there is no fire button: a dart only goes if you pull the trigger yourself, and not at all with some motors unticked.
 3. The console charts each capture as it arrives, even if you are on another page. With **Save CSV files** ticked, the default, each capture also downloads as `rpm-capture-<date>_<time>.csv`. You can also open a `.csv` file, paste one in, or drop one on the page.
 
 Flywheel RPM and pack voltage go on separate axes, so a 300 mV sag under load is visible rather than a flat line against a 16 V rail, and the horizontal axis is real milliseconds rather than sample numbers. A second chart underneath holds each motor's throttle and, with a **Current ADC Pin** wired, the ESC's current-sense output in mV. A motor's commanded lines (target, throttle) are its colour at half strength.

@@ -642,6 +642,7 @@ export function App() {
 
   // Connected to firmware that has the motor and rev commands.
   const consoleControls = live && compareVersions(schema.fw ?? "0", FW_CONSOLE_CONTROLS) >= 0;
+  const rpmCaptureSupported = compareVersions(schema.fw ?? "0", "2.4.0") >= 0;
   const runCommand = (command: string) => transport.request<NonNullable<Ack>>(command);
   const motorActions = useMotorActions(runCommand, (ok, text) => note(ok ? "ok" : "err", text));
   // Older firmware answers DUMP_SPLASH with raw bytes rather than a line, so it is not asked.
@@ -1969,9 +1970,10 @@ export function App() {
                   capturing={getByKey(device, "device:useRpmLogging") === true}
                   text={rpmText}
                   onText={setRpmText}
+                  updateRequired={live && !rpmCaptureSupported}
                   autoSave={autoSaveCaptures}
                   onAutoSave={setAutoSaveCaptures}
-                  revHold={consoleControls ? <RevHold api={revHoldApi} live={live} /> : null}
+                  revHold={live && rpmCaptureSupported ? <RevHold api={revHoldApi} live={live} /> : null}
                 />
               </Box>
             </Panel>

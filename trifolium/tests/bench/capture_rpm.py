@@ -96,6 +96,17 @@ def wait_armed(link, timeout=20.0):
     return False
 
 
+def wait_stopped(link, timeout=20.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = link.request("DUMP_MOTORS", "DUMP_MOTORS", window=2.0)
+        if status and all(not m["targetRPM"] and not m["motorRPM"]
+                          for m in status["motors"] if m["enabled"]):
+            return
+        time.sleep(0.2)
+    raise RuntimeError("The motors did not stop before the next capture")
+
+
 def read_capture(link):
     """Waits for the person to act, then reads the dump: a header line and LOG_LENGTH rows."""
     ser = link.ser
@@ -231,6 +242,7 @@ def main():
             while run <= opts.runs:
                 if not wait_armed(link):
                     print("  the ESCs did not arm - is the pack connected?")
+                wait_stopped(link)
                 print(f"\nRun {run} of {opts.runs} ({sc.name}): {action}")
                 header, rows = read_capture(link)
                 if header is None or len(rows) < LOG_LENGTH:

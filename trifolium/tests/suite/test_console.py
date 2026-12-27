@@ -384,7 +384,7 @@ def test_choose_device_asks_even_when_a_blaster_is_already_allowed(page, serve):
 
 
 def test_an_rpm_capture_from_a_rev_saves_and_charts_by_itself_at_the_published_length(page, serve):
-    """No button to press: the capture is taken from the log as the console reconnects."""
+    """A finished capture charts and downloads while the console stays connected."""
     served = serve(device={"useRpmLogging": True})
     connect(open_console(page, served))
     served.wait_armed()
