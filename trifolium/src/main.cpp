@@ -1524,11 +1524,6 @@ void mainFiringLogic()
     // Only while the wheels are driven: the peak is the ESCs' load, not the offset at rest.
     if (pinDefined(currentAdcPin) && !driveTrainStopped())
         UsageStats::recordCurrent(AdcSampler::millivolts(currentAdcPin));
-    for (int i = 0; i < 4; i++)
-    {
-        if (motorsEnabled[i] && motorArr[i].telemetryTempSeen)
-            UsageStats::recordEscTemp(motorArr[i].telemetryTempRaw);
-    }
 }
 
 // Sets the active profile's rev RPM from the pot: stage 1 between Pot Min and Pot Max RPM,

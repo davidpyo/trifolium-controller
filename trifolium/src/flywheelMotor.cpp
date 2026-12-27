@@ -1,4 +1,5 @@
 #include "flywheelMotor.h"
+#include "usageStats.h"
 #include <PIO_DShot.h>
 
 FlywheelMotor::FlywheelMotor(Motor* config) : m_config(config) {}
@@ -56,6 +57,7 @@ bool FlywheelMotor::readTelemetry(uint32_t& erpmOut)
     case BidirDshotTelemetryType::TEMPERATURE:
         telemetryTempRaw = value;
         telemetryTempSeen = true;
+        UsageStats::recordEscTemp(value);
         break;
     case BidirDshotTelemetryType::STRESS:
         telemetryStressRaw = value;
