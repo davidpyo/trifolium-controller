@@ -434,7 +434,7 @@ void fromJson(JsonDocument& doc, DeviceSettings& out, Source source)
 
     out.useRpmLogging = doc["useRpmLogging"] | out.useRpmLogging;
     uint32_t requestedLength = doc["rpmLogLength"] | out.rpmLogLength;
-    out.rpmLogLength = min(requestedLength, MAX_RPM_LOG_LENGTH);
+    out.rpmLogLength = constrain(requestedLength, MIN_RPM_LOG_LENGTH, MAX_RPM_LOG_LENGTH);
 
     JsonArrayConst motorConfig = doc["motorConfig"];
     if (!motorConfig.isNull())

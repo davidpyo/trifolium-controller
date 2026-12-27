@@ -314,7 +314,7 @@ ToggleItem rpmLoggingItem("RPM Logging", "device:useRpmLogging",
 // Samples, not milliseconds: record() runs once per control-loop tick. The ceiling is the same
 // constant startCapture() allocates against, so the schema publishes the real limit.
 static NumericItem<uint32_t> rpmLogLengthItem("Capture Samples", "device:rpmLogLength",
-                                              &deviceSettings.rpmLogLength, 100,
+                                              &deviceSettings.rpmLogLength, MIN_RPM_LOG_LENGTH,
                                               MAX_RPM_LOG_LENGTH, 100);
 static bool usesRpmLogging()
 {

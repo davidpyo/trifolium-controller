@@ -194,10 +194,11 @@ def test_a_key_the_payload_does_not_carry_keeps_what_the_device_held(blaster):
     assert settings["rpmDropThreshold"] == 321
 
 
-def test_rpm_log_length_is_capped_at_what_a_capture_can_allocate(blaster):
+@pytest.mark.parametrize("requested, expected", [(0, 100), (999999, 2000)])
+def test_rpm_log_length_stays_within_capture_bounds(blaster, requested, expected):
     b = armed_v12(blaster, display=False, settle_ms=100)
-    load_device(b, {"schemaVersion": 3, "rpmLogLength": 999999})
-    assert b.command("DUMP_DEVICE")["rpmLogLength"] == 2000
+    load_device(b, {"schemaVersion": 3, "rpmLogLength": requested})
+    assert b.command("DUMP_DEVICE")["rpmLogLength"] == expected
 
 
 def test_a_load_profile_to_the_running_slot_takes_effect(blaster):

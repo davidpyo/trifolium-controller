@@ -102,7 +102,7 @@ struct DeviceSettings
     bool printTelemetry;    // gates logger.warn/info; error/fatal always print (logging.h)
 
     bool useRpmLogging;
-    uint32_t rpmLogLength; // clamped to MAX_RPM_LOG_LENGTH on load
+    uint32_t rpmLogLength;
 
     MotorConfig motorConfig[4];
 

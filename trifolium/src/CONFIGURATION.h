@@ -22,6 +22,7 @@ inline uint32_t targetLoopTime_us = 1000;
 inline bool printTelemetry = false; // output printing - mirrors deviceSettings.printTelemetry
 
 // RPM logging is controlled by deviceSettings.useRpmLogging/rpmLogLength (Serial-only)
+inline const uint32_t MIN_RPM_LOG_LENGTH = 100;
 inline const uint32_t MAX_RPM_LOG_LENGTH = 2000;
 
 inline const char* const kDefaultProfileNames[3] = {"Low", "Medium", "High"};
