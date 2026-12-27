@@ -1,3 +1,4 @@
+import { sleep } from "./sleep";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   OPEN_OPTIONS,
@@ -362,5 +363,83 @@ describe("a reboot on Android", () => {
     expect(usb.picked).toBe(2); // the picker both times, never the disconnected device
     expect(transport.awaitingReconnect).toBe(false);
     expect(transport.connected).toBe(true);
+  });
+});
+
+vi.mock("./sleep");
+
+describe("SerialTransport over real streams", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * A blaster that answers each line within the write that carried it - the fastest a device can
+   * be, and the case a listener registered after the write misses.
+   */
+  const instantBlaster = (answer: (line: string) => string) => {
+    let device!: ReadableStreamDefaultController<Uint8Array>;
+    const port = {
+      readable: new ReadableStream<Uint8Array>({ start: (c) => void (device = c) }),
+      writable: new WritableStream<Uint8Array>({
+        write: (chunk) => {
+          const line = new TextDecoder().decode(chunk).trim();
+          device.enqueue(new TextEncoder().encode(`${answer(line)}\n`));
+        },
+      }),
+      open: async () => {},
+      close: async () => {},
+      getInfo: () => ({ usbVendorId: 0x2e8a, usbProductId: 0x000a }),
+    };
+    vi.stubGlobal("navigator", {
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0.0.0",
+      serial: { getPorts: async () => [port], requestPort: async () => port },
+    });
+  };
+
+  /** Holds a rev through `renewals` renewals against a blaster answering `answer`. */
+  async function heldRev(renewals: number, answer: (line: string) => string) {
+    const written: string[] = [];
+    instantBlaster((line) => {
+      written.push(line);
+      return answer(line);
+    });
+    const transport = new SerialTransport();
+    expect(await transport.connect()).toBe(true);
+    let lost: { why: string; revved: boolean } | null = null;
+    let release = () => {};
+    let left = renewals;
+    vi.mocked(sleep).mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 1)); // the reply's turn to arrive, as 100 ms gives it
+      if (--left === 0) release();
+    });
+    release = transport.holdRev(0b1010, (why, revved) => (lost = { why, revved }));
+    await new Promise((r) => setTimeout(r, 20));
+    await transport.disconnect();
+    return { written, lost: lost as { why: string; revved: boolean } | null };
+  }
+
+  it("holds with REV_HOLD, keeps the lease with REV_RENEW, and lets go with REV_RELEASE", async () => {
+    const ok = (line: string) => `{"cmd":"${line.split(" ")[0]}","ok":true,"index":10}`;
+    const { written, lost } = await heldRev(3, ok);
+    expect(written).toEqual(["REV_HOLD 10", "REV_RENEW", "REV_RENEW", "REV_RELEASE"]);
+    expect(lost).toBeNull();
+  });
+
+  it("loses the hold, saying why, when the blaster refuses to rev or ends the rev", async () => {
+    const safe = await heldRev(3, () => '{"cmd":"REV_HOLD","ok":false,"err":"SAFE"}');
+    expect(safe.lost).toEqual({ why: "SAFE", revved: false });
+    expect(safe.written).toEqual(["REV_HOLD 10", "REV_RELEASE"]);
+
+    const lapsed = await heldRev(3, (line) =>
+      line === "REV_RENEW"
+        ? '{"cmd":"REV_RENEW","ok":false,"err":"no rev held - the lease ran out or it was let go"}'
+        : '{"cmd":"REV_HOLD","ok":true,"index":10}',
+    );
+    expect(lapsed.lost).toEqual({
+      why: "no rev held - the lease ran out or it was let go",
+      revved: true,
+    });
+    expect(lapsed.written).toEqual(["REV_HOLD 10", "REV_RENEW", "REV_RELEASE"]);
   });
 });

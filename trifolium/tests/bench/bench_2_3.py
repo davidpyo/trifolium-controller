@@ -495,13 +495,14 @@ def step10(link):
         return
     mask = sum(1 << i for i in motors)
     polls, end = [], time.time() + 1.5
+    link.request(f"REV_HOLD {mask}", "REV_HOLD", window=1.0)
     while time.time() < end:
-        link.request(f"REV_HOLD {mask}", "REV_HOLD", window=1.0)
+        link.request("REV_RENEW", "REV_RENEW", window=1.0)
         dump = link.request("DUMP_MOTORS", "DUMP_MOTORS", window=1.0)
         if dump:
             polls.append((time.time(), dump))
         time.sleep(0.05)
-    check(10, "renewing REV_HOLD revs every enabled motor", revved(polls, motors))
+    check(10, "renewing the lease revs every enabled motor", revved(polls, motors))
     stopped_at = time.time()
     after = poll_motors(link, 1.0, every=0.05)
     lapsed = rev_ended_at(after)

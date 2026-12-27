@@ -653,8 +653,11 @@ export function App() {
   }, [consoleControls, transport]);
   const revHoldApi: RevHoldApi = React.useMemo(
     () => ({
-      hold: (mask) => void transport.sendQuiet(`REV_HOLD ${mask}`),
-      release: () => void transport.sendQuiet("REV_RELEASE"),
+      hold: (mask, onLost) =>
+        transport.holdRev(mask, (why) => {
+          note("err", `Rev hold: ${why}`);
+          onLost();
+        }),
       status: () =>
         transport.request<MotorsStatus>("DUMP_MOTORS", undefined, { quiet: true }),
     }),
