@@ -1,4 +1,4 @@
-"""Lifetime usage stats: the highest ESC current-sense reading and the hottest ESC,
+"""Lifetime usage stats: the highest ESC current-sense reading and the peak ESC temperature,
 recorded every tick and stored once the wheels have been stopped for 5 s."""
 
 from helpers import armed_v12, enter, open_menu, select
