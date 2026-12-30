@@ -3,11 +3,12 @@
 // Ported from tools/serial-config.html, which is proven against real captures. The shape is an
 // optional leading "Voltage_mv" column, an optional "Current_mv" column after it, then
 // "Motor N,TargetRPM N,Throttle N,value N," repeated per enabled motor, then one row per captured
-// control-loop tick in the same column order.
+// control-loop tick in the same column order. An RPM cell is empty on a tick with no reading.
 //
 // A pasted or dropped capture may come with the device chatter around it, so it has to be found
 // inside a larger blob of text rather than parsed from a clean file.
 
+/** Every series holds one value per row, NaN where its cell is empty, so an index is a tick. */
 export interface MotorSeries {
   index: number;
   rpm: number[];
@@ -59,20 +60,25 @@ function fieldsOf(line: string): string[] {
 }
 
 /**
- * The capture with only the rows that arrived whole, and how many did not. A USB packet lost from
- * the dump takes the start of a row, or joins two; read by position, what is left puts one motor's
- * throttle in another's RPM column, which charts as a drop that never happened.
+ * The capture with each row that did not arrive whole emptied, and how many those were. A USB packet
+ * lost from the dump takes the start of a row, or joins two; read by position, what is left puts one
+ * motor's throttle in another's RPM column, which charts as a drop that never happened.
  */
-export function wholeRows(csv: string): { csv: string; dropped: number } {
+export function blankDamagedRows(csv: string): { csv: string; damaged: number } {
   const [header, ...rows] = csv.split("\n");
   const width = fieldsOf(header).length;
-  const kept = rows.filter((row) => fieldsOf(row).length === width);
-  return { csv: [header, ...kept].join("\n"), dropped: rows.length - kept.length };
+  let damaged = 0;
+  const blanked = rows.map((row) => {
+    if (fieldsOf(row).length === width) return row;
+    damaged++;
+    return ",".repeat(width);
+  });
+  return { csv: [header, ...blanked].join("\n"), damaged };
 }
 
 /**
- * The "value" column (the PID integral) is read past but not returned - nothing charts it. A row
- * that did not arrive whole is skipped (see wholeRows()).
+ * The "value" column (the PID integral) is read past but not returned - nothing charts it. Every row
+ * has to be whole or blank (see blankDamagedRows()).
  */
 export function parseRpmCsv(text: string): RpmLog {
   const lines = text
@@ -99,26 +105,15 @@ export function parseRpmCsv(text: string): RpmLog {
 
   const voltage: number[] = [];
   const current: number[] = [];
-  const width = fieldsOf(lines[0]).length;
   for (let r = 1; r < lines.length; r++) {
-    const cells = lines[r].split(",");
-    if (fieldsOf(lines[r]).length !== width) continue;
-    if (hasVoltage) {
-      const v = Number(cells[0]);
-      if (Number.isFinite(v)) voltage.push(v);
-    }
-    if (hasCurrent) {
-      const c = Number(cells[1]);
-      if (Number.isFinite(c)) current.push(c);
-    }
+    const cells = lines[r].split(",").map((c) => (c.trim() ? Number(c) : NaN));
+    if (hasVoltage) voltage.push(cells[0]);
+    if (hasCurrent) current.push(cells[1]);
     motors.forEach((motor, i) => {
       const col = base + i * 4;
-      const rpm = Number(cells[col]);
-      const target = Number(cells[col + 1]);
-      const throttle = Number(cells[col + 2]);
-      if (Number.isFinite(rpm)) motor.rpm.push(rpm);
-      if (Number.isFinite(target)) motor.targetRpm.push(target);
-      if (Number.isFinite(throttle)) motor.throttle.push(throttle);
+      motor.rpm.push(cells[col]);
+      motor.targetRpm.push(cells[col + 1]);
+      motor.throttle.push(cells[col + 2]);
     });
   }
   return { motors, voltage, current };
@@ -133,27 +128,30 @@ export function parseRpmCsv(text: string): RpmLog {
  * Scanning backward is the whole point. A mid-capture hold - a dwell, or a steady full-speed stretch
  * between shots - is exactly as flat as the idle tail, so a forward scan stops at the first one it
  * meets and discards everything after it, shots included.
+ *
+ * Missing samples do not count toward minRun, so a wheel whose readings stop is not trimmed as flat.
  */
 export function findTrailingFlatStart(values: number[], minRun: number, jitterPct: number): number {
   if (values.length <= minRun) return values.length;
   let min = Infinity;
   let max = -Infinity;
   let sum = 0;
+  let readings = 0;
   let i = values.length - 1;
   for (; i >= 0; i--) {
     const v = values[i];
-    if (!Number.isFinite(v)) break;
+    if (!Number.isFinite(v)) continue;
     const nextMin = Math.min(min, v);
     const nextMax = Math.max(max, v);
     const nextSum = sum + v;
-    const ref = Math.abs(nextSum / (values.length - i)) || 1;
+    const ref = Math.abs(nextSum / (readings + 1)) || 1;
     if ((nextMax - nextMin) / ref > jitterPct) break;
     min = nextMin;
     max = nextMax;
     sum = nextSum;
+    readings++;
   }
-  const start = i + 1;
-  return values.length - start >= minRun ? start : values.length;
+  return readings >= minRun ? i + 1 : values.length;
 }
 
 /**

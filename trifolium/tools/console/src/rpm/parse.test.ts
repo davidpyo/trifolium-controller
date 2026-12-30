@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  blankDamagedRows,
   extractRpmCsv,
   findTrailingFlatStart,
   niceStep,
   parseRpmCsv,
   targetCrossings,
   trailingFlatCut,
-  wholeRows,
 } from "./parse";
 
 // A capture as a serial terminal shows it: buried in device chatter.
@@ -87,6 +87,16 @@ describe("parseRpmCsv", () => {
     expect(log.motors[0].targetRpm).toEqual([200]);
   });
 
+  it("reads an empty RPM cell as a missing sample", () => {
+    const header = "Voltage_mv,Motor 1,TargetRPM 1,Throttle 1,value 1,Motor 3,TargetRPM 3,Throttle 3,value 3,";
+    const csv = extractRpmCsv(`${header}\n16200,,300,10,0.0,100,300,20,0.0,\n16200,90,300,10,0.0,,300,20,0.0,`)!;
+    expect(blankDamagedRows(csv)).toEqual({ csv, damaged: 0 });
+    const log = parseRpmCsv(csv);
+    expect(log.motors.map((m) => m.rpm)).toEqual([[NaN, 90], [100, NaN]]);
+    expect(log.motors[0].targetRpm).toEqual([300, 300]);
+    expect(log.motors[1].throttle).toEqual([20, 20]);
+  });
+
   it("returns nothing for an unrecognisable header", () => {
     expect(parseRpmCsv("a,b,c\n1,2,3").motors).toEqual([]);
   });
@@ -103,23 +113,24 @@ const damaged = [
 ].join("\n");
 
 describe("a capture with rows that did not arrive whole", () => {
-  it("keeps the whole rows and counts the rest", () => {
-    const { csv, dropped } = wholeRows(extractRpmCsv(damaged)!);
-    expect(dropped).toBe(1);
-    expect(csv.split("\n")).toHaveLength(4); // the header and three whole rows
+  it("blanks the damaged rows and counts them", () => {
+    const { csv, damaged: count } = blankDamagedRows(extractRpmCsv(damaged)!);
+    expect(count).toBe(1);
+    const lines = damaged.split("\n");
+    expect(csv.split("\n")).toEqual([...lines.slice(0, 3), ",".repeat(17), lines[4]]);
+    expect(extractRpmCsv(csv)).toBe(csv); // a saved capture opens again with its gap
   });
 
   it("counts two rows run together as one damaged row", () => {
     const [header, a, b] = damaged.split("\n");
-    expect(wholeRows([header, a + b].join("\n")).dropped).toBe(1);
+    expect(blankDamagedRows([header, a + b].join("\n")).damaged).toBe(1);
   });
 
-  it("charts no drop where a row was damaged", () => {
-    const log = parseRpmCsv(extractRpmCsv(damaged)!);
-    expect(log.motors[0].rpm).toEqual([31968, 32094, 32034]);
-    expect(log.motors[1].rpm).toEqual([31823, 31985, 32040]);
-    expect(log.voltage).toEqual([16187, 16203, 16324]);
-    expect(log.motors.every((m) => m.rpm.length === 3 && m.throttle.length === 3)).toBe(true);
+  it("leaves a damaged row's samples missing, and the ones after it in place", () => {
+    const log = parseRpmCsv(blankDamagedRows(extractRpmCsv(damaged)!).csv);
+    expect(log.motors[0].rpm).toEqual([31968, 32094, NaN, 32034]);
+    expect(log.motors[3].throttle).toEqual([1234, 1241, NaN, 1243]);
+    expect(log.voltage).toEqual([16187, 16203, NaN, 16324]);
   });
 });
 
@@ -144,6 +155,17 @@ describe("findTrailingFlatStart", () => {
       ...Array(250).fill(1000), // then the real idle tail
     ];
     expect(findTrailingFlatStart(values, 200, 0.02)).toBe(100);
+  });
+
+  it("looks past missing samples in the tail", () => {
+    const values = [...Array(50).keys()].map((i) => i * 100).concat(Array(300).fill(5000));
+    for (let i = 60; i < values.length; i += 20) values[i] = NaN;
+    expect(findTrailingFlatStart(values, 200, 0.02)).toBe(50);
+  });
+
+  it("keeps a tail where the readings stop", () => {
+    const values = [...Array(50).keys()].map((i) => i * 100).concat(Array(300).fill(NaN));
+    expect(findTrailingFlatStart(values, 200, 0.02)).toBe(values.length);
   });
 
   it("is a no-op on a series shorter than the minimum run", () => {
@@ -195,6 +217,12 @@ describe("when each motor first reached its target", () => {
     const [hit] = targetCrossings(log([0, 100, 200, 300], [300, 300, 300, 300]));
     expect(hit.sample).toBe(3);
     expect(hit.target).toBe(300);
+  });
+
+  it("looks past missing samples for the crossing and the peak", () => {
+    const [hit] = targetCrossings(log([0, NaN, 310, NaN, 320], [300, 300, 300, NaN, 300]));
+    expect(hit.sample).toBe(2);
+    expect(hit.peak).toBe(320);
   });
 
   it("counts reaching it exactly, not only overshooting", () => {

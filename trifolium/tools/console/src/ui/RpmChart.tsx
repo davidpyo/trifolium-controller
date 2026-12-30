@@ -13,6 +13,9 @@ export interface Series {
   axis?: "left" | "right";
 }
 
+/** The longest run of missing samples drawn as a straight line; a longer one breaks the line. */
+export const MAX_BRIDGED_SAMPLES = 5;
+
 const PAD = { top: 8, right: 46, bottom: 22, left: 52 };
 
 /**
@@ -69,14 +72,13 @@ export function RpmChart({
   const path = (s: Series) => {
     const e = s.axis === "right" ? rightExtent : leftExtent;
     let d = "";
-    let penDown = false;
+    let last = -Infinity;
     s.values.forEach((v, i) => {
-      if (!Number.isFinite(v)) {
-        penDown = false;
-        return;
-      }
-      d += `${penDown ? "L" : "M"}${x(i).toFixed(1)} ${yFor(v, e).toFixed(1)} `;
-      penDown = true;
+      if (!Number.isFinite(v)) return;
+      const at = `${x(i).toFixed(1)} ${yFor(v, e).toFixed(1)} `;
+      // h0 with the round cap draws a dot, so a reading with gaps on both sides still shows.
+      d += i - last - 1 <= MAX_BRIDGED_SAMPLES ? `L${at}` : `M${at}h0 `;
+      last = i;
     });
     return d;
   };
@@ -159,6 +161,7 @@ export function RpmChart({
             fill="none"
             stroke={s.colour}
             strokeWidth={1.4}
+            strokeLinecap="round"
           />
         ))}
 

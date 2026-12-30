@@ -13,12 +13,12 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import {
+  blankDamagedRows,
   extractRpmCsv,
   MS_PER_SAMPLE,
   parseRpmCsv,
   targetCrossings,
   trailingFlatCut,
-  wholeRows,
 } from "../rpm/parse";
 import { getByKey } from "../schema/keyPath";
 import { walk, type Schema, type SchemaNode } from "../schema/types";
@@ -159,12 +159,12 @@ export function RpmLog({
     return CAPTURE_KEYS.map((k) => found.get(k)).filter((n): n is SchemaNode => n !== undefined);
   }, [schema]);
 
-  // The box shows the capture as it arrived; the chart and the saved CSV take only its whole rows.
-  const whole = React.useMemo(() => {
+  // The box shows the capture as it arrived; the chart and the saved CSV leave damaged rows blank.
+  const capture = React.useMemo(() => {
     const csv = text.trim() ? extractRpmCsv(text) : null;
-    return csv ? wholeRows(csv) : null;
+    return csv ? blankDamagedRows(csv) : null;
   }, [text]);
-  const parsed = React.useMemo(() => (whole ? parseRpmCsv(whole.csv) : null), [whole]);
+  const parsed = React.useMemo(() => (capture ? parseRpmCsv(capture.csv) : null), [capture]);
 
   // One cut for every column, and both charts: they are sampled on the same tick, so the x-axes
   // stay aligned.
@@ -247,8 +247,8 @@ export function RpmLog({
     setError(null);
   };
 
-  /** The CSV as it would be saved: the whole rows extracted, not the raw box contents. */
-  const csvOut = whole?.csv ?? null;
+  /** The CSV as it would be saved: the capture extracted, not the raw box contents. */
+  const csvOut = capture?.csv ?? null;
 
   return (
     <Stack spacing={1} {...dropProps} sx={dropOutlineSx(over)}>
@@ -362,10 +362,10 @@ export function RpmLog({
         </Alert>
       )}
 
-      {whole && whole.dropped > 0 && (
+      {capture && capture.damaged > 0 && (
         <Alert severity="warning" sx={{ py: 0 }}>
-          {whole.dropped} {whole.dropped === 1 ? "row" : "rows"} of this capture arrived damaged
-          and {whole.dropped === 1 ? "is" : "are"} left out of the chart and the saved CSV.
+          {capture.damaged} {capture.damaged === 1 ? "row" : "rows"} of this capture arrived damaged.
+          The chart and the saved CSV leave {capture.damaged === 1 ? "it" : "them"} blank.
         </Alert>
       )}
 

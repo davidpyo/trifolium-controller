@@ -37,7 +37,7 @@ import {
 import { bundleFilename, buildBundle, checkBundle, diffKeys, downloadJson } from "./config/bundle";
 import { withBootRules } from "./schema/bootRules";
 import { blasterLoads, schemaMismatch, type Blaster } from "./config/blasters";
-import { wholeRows } from "./rpm/parse";
+import { blankDamagedRows } from "./rpm/parse";
 import { compareVersions } from "./firmware/releases";
 import { applyLayout } from "./ui/applyLayout";
 import { listChanges, marksToRevert, sectionSummary, splitMark, type Change } from "./ui/changes";
@@ -328,7 +328,7 @@ export function App() {
   // A capture can arrive while any page is open.
   onCapture.current = (capture) => {
     setRpmText(capture.csv);
-    if (autoSaveCaptures) downloadCsv(wholeRows(capture.csv).csv);
+    if (autoSaveCaptures) downloadCsv(blankDamagedRows(capture.csv).csv);
     note("ok", "RPM capture finished.");
   };
 
