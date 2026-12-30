@@ -9,10 +9,10 @@ import pytest
 from helpers import armed_v12, flatten, keyed_nodes, same, schema
 
 WIRING = {"boardId", "wiringConfigured", "escPins", "i2cSdaPin", "i2cSclPin", "batteryAdcPin",
-          "speedPotPin", "escEnablePin", "menuButtonPin", "triggerSwitchPin", "revSwitchPin",
-          "cycleSwitchPin", "dartSwitchPin", "idleSwitchPin", "safetySwitchPin", "select0Pin",
-          "select1Pin", "select2Pin", "pusherDrive", "pusherFetPin", "pusherEscChannel",
-          "ledDataPin"}
+          "speedPotPin", "currentAdcPin", "escEnablePin", "menuButtonPin", "triggerSwitchPin",
+          "revSwitchPin", "cycleSwitchPin", "dartSwitchPin", "idleSwitchPin", "safetySwitchPin",
+          "select0Pin", "select1Pin", "select2Pin", "pusherDrive", "pusherFetPin",
+          "pusherEscChannel", "ledDataPin"}
 
 
 # What a dump carries around the config: the reply's framing, and the version the save re-stamps.
@@ -34,7 +34,8 @@ def moved(value, node):
         return None
     if isinstance(value, (int, float)):
         if node and node.get("display") == "pin":
-            return 29 if value == 255 else (value - 1 if value > 0 else value + 1)
+            # Upward, so an ADC pin (26-29) stays one: anything else folds to unused on load.
+            return 29 if value == 255 else (value + 1 if value < 29 else value - 1)
         if node and "lo" in node:
             scale = 10 ** node.get("decimals", 0)
             scaled = round(value * scale)
@@ -193,10 +194,11 @@ def test_a_key_the_payload_does_not_carry_keeps_what_the_device_held(blaster):
     assert settings["rpmDropThreshold"] == 321
 
 
-def test_rpm_log_length_is_capped_at_what_a_capture_can_allocate(blaster):
+@pytest.mark.parametrize("requested, expected", [(0, 100), (999999, 2000)])
+def test_rpm_log_length_stays_within_capture_bounds(blaster, requested, expected):
     b = armed_v12(blaster, display=False, settle_ms=100)
-    load_device(b, {"schemaVersion": 3, "rpmLogLength": 999999})
-    assert b.command("DUMP_DEVICE")["rpmLogLength"] == 2000
+    load_device(b, {"schemaVersion": 3, "rpmLogLength": requested})
+    assert b.command("DUMP_DEVICE")["rpmLogLength"] == expected
 
 
 def test_a_load_profile_to_the_running_slot_takes_effect(blaster):

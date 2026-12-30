@@ -20,8 +20,10 @@
 #include "shotStore.h"
 #include "deviceSettings.h"
 #include "deviceStore.h"
+#include "adcSampler.h"
 #include "batteryMonitor.h"
 #include "rpmLogger.h"
+#include "usageStats.h"
 #include "displayManager.h"
 #include "firingModeBehavior.h"
 #include "bootStatus.h"
@@ -80,6 +82,7 @@ bool wiringLive = false;
 uint8_t ledDataPin = PIN_NOT_USED;
 uint8_t batteryAdcPin = PIN_NOT_USED;
 uint8_t speedPotPin = PIN_NOT_USED;
+uint8_t currentAdcPin = PIN_NOT_USED;
 uint8_t escEnablePin = PIN_NOT_USED;
 
 // Stage 1's rev RPM as the speed pot sets it, before updateSpeedPot()'s limits; 0 with none wired.
@@ -232,13 +235,13 @@ Bounce2::Button select2 = Bounce2::Button();
 Bounce2::Button* selectSwitches[3] = {&select0, &select1, &select2};
 uint8_t selectPins[3] = {PIN_NOT_USED, PIN_NOT_USED, PIN_NOT_USED}; // same as above
 
-// A rev held from the console. REV_HOLD on core 1 writes the mask, then pushes the deadline out; the
-// rev lapses by itself if the renewals stop.
+// A rev held from the console. REV_HOLD on core 1 writes the mask and the deadline, each REV_RENEW
+// pushes the deadline out, and the rev lapses by itself if the renewals stop.
 volatile uint8_t serialRevMask = 0;
 volatile uint32_t serialRevUntil_ms = 0;
 extern bool motorsEnabled[4];
 
-static bool serialRevHeld()
+bool serialRevHeld()
 {
     return serialRevMask != 0 && (int32_t)(millis() - serialRevUntil_ms) < 0;
 }
@@ -306,6 +309,7 @@ static bool dartSensingOn();
 void updateSpeedPot();
 void resetFWControl();
 void registerShot();
+static bool driveTrainStopped();
 void applyMotorConfig();
 void applyEmaFilterConstant();
 void applySolenoidTimingCurve();
@@ -383,11 +387,28 @@ static bool wheelsAtSpeed()
     return true;
 }
 
+// The enabled motor furthest short of its at-speed RPM, or -1 when none is.
+static int8_t laggingMotor()
+{
+    int8_t lagging = -1;
+    int32_t worstShortfall = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        const int32_t shortfall = atSpeedRpm(i) - (int32_t)motorArr[i].motorRPM;
+        if (motorsEnabled[i] && revsMotor(i) && shortfall >= worstShortfall)
+        {
+            lagging = i;
+            worstShortfall = shortfall;
+        }
+    }
+    return lagging;
+}
+
 void logData()
 {
-    // record() is a no-op unless a capture is currently armed (startCapture() succeeded and
-    // hasn't been dumped yet) - no separate deviceSettings.useRpmLogging check needed here.
-    rpmLogger.record(motorArr, motorsEnabled, batteryMonitor->getVoltage_mv());
+    // record() is a no-op unless a capture is recording (startCapture() succeeded and it is not
+    // full yet) - no separate deviceSettings.useRpmLogging check needed here.
+    rpmLogger.record(motorArr, batteryMonitor->getVoltage_mv());
 }
 
 // call this whenever a shot is detected/fired, regardless of which detection method triggered it
@@ -768,7 +789,6 @@ static void runUnconfiguredBoot()
     // PIN_NOT_USED makes begin() skip the ADC and report a nominal cellCount * 3500 mV, so the paths
     // that dereference batteryMonitor stay safe and the DPS bounds aren't degenerate.
     batteryMonitor = new BatteryMonitor(PIN_NOT_USED, deviceSettings.voltageCalibrationFactor,
-                                        deviceSettings.voltageAveragingWindow,
                                         cellCount(deviceSettings.batteryType));
     batteryMonitor->begin();
     applySolenoidTimingCurve();
@@ -802,6 +822,7 @@ void setup()
     activeProfileIndex = ProfileStore::loadActiveProfileIndex();
     DeviceStore::LoadResult loaded = DeviceStore::loadDeviceSettings(deviceSettings);
     applyPrintTelemetry(); // as early as possible so logging behaves correctly for the rest of boot
+    UsageStats::load();
 
     // Recorded because the boot line announcing it is gone from the port before a host can attach.
     (void)loaded;
@@ -1094,8 +1115,8 @@ void setup()
         delay(2500);
     }
 
+    AdcSampler::begin({batteryAdcPin, currentAdcPin, speedPotPin});
     batteryMonitor = new BatteryMonitor(batteryAdcPin, deviceSettings.voltageCalibrationFactor,
-                                        deviceSettings.voltageAveragingWindow,
                                         cellCount(deviceSettings.batteryType));
     batteryMonitor->begin();
 
@@ -1151,11 +1172,7 @@ void setup()
             motorArr[i].attachEsc(new BidirDShotX1(escPin(i), dshotRate(deviceSettings.dshotMode)));
         }
     }
-    if (pinDefined(speedPotPin))
-    {
-        pinMode(speedPotPin, INPUT);
-        updateSpeedPot();
-    }
+    updateSpeedPot();
     dwellTime_ms = activeProfile.dwellTime_ms;
     idleTime_ms = activeProfile.idleTime_ms;
 
@@ -1501,8 +1518,12 @@ void mainFiringLogic()
         if (queueWasEmpty && shotsToFire > 0)
             pushWaitsForSpeed = true;
     }
+    AdcSampler::update();
     batteryMonitor->update();
     updateSpeedPot();
+    // Only while the wheels are driven: the peak is the ESCs' load, not the offset at rest.
+    if (pinDefined(currentAdcPin) && !driveTrainStopped())
+        UsageStats::recordCurrent(AdcSampler::millivolts(currentAdcPin));
 }
 
 // Sets the active profile's rev RPM from the pot: stage 1 between Pot Min and Pot Max RPM,
@@ -1511,13 +1532,13 @@ void updateSpeedPot()
 {
     if (!pinDefined(speedPotPin))
         return;
-    static constexpr int kEndDeadband = 12;     // raw counts at each end that still read as the end
+    static constexpr int kEndDeadband_mv = 40;  // this close to either end reads as that end
     static constexpr float kHysteresis = 0.01f; // a share of the whole travel
     static float smoothed = -1.0f;
     static float travel = -1.0f;
-    const int raw = analogRead(speedPotPin);
-    smoothed = smoothed < 0 ? raw : smoothed + (raw - smoothed) / 8.0f;
-    float now = (smoothed - kEndDeadband) / (1023.0f - 2 * kEndDeadband);
+    const int mv = AdcSampler::millivolts(speedPotPin);
+    smoothed = smoothed < 0 ? mv : smoothed + (mv - smoothed) / 8.0f;
+    float now = (smoothed - kEndDeadband_mv) / (3300.0f - 2 * kEndDeadband_mv);
     now = now < 0 ? 0 : now > 1 ? 1 : now;
     if (travel < 0 || now == 0 || now == 1 || fabsf(now - travel) >= kHysteresis)
         travel = now;
@@ -1892,9 +1913,9 @@ bool fwControlLoop()
             resetFWControl();
             if (deviceSettings.useRpmLogging)
             {
-                if (!rpmLogger.startCapture(deviceSettings.rpmLogLength))
-                    logger.error(
-                        "RPM logging: capture buffer allocation failed, skipping this rev");
+                if (const char* skipped = rpmLogger.startCapture(deviceSettings.rpmLogLength,
+                                                                 currentAdcPin, motorsEnabled))
+                    logger.error("RPM logging: ", skipped, ", skipping this rev");
             }
         }
         else if ((time_ms < lastRevTime_ms + dwellTime_ms && lastRevTime_ms > 0) ||
@@ -1983,6 +2004,11 @@ bool fwControlLoop()
                                     : (rpmScale_ >= 0.0f) ? (uint32_t)(motorArr[i].revRPM * rpmScale_)
                                                           : motorArr[i].revRPM;
 
+        // A capture records when the wheels got to speed, and which got there last.
+        if (rpmLogger.recording())
+            rpmLogger.noteSpinup(wheelsAtSpeed(), laggingMotor(),
+                                 (loopStartTimer_us - revStartTime_us) / 1000);
+
         // If all motors are at target RPM, update the blaster's state to FULLSPEED.
         if (wheelsAtSpeed()) {
             flywheelState = STATE_FULLSPEED;
@@ -2002,6 +2028,7 @@ bool fwControlLoop()
                     motorArr[i].PIDOutput = 0;
                 }
             }
+            rpmLogger.noteTimeout();
         }
 
         break;
@@ -2148,7 +2175,10 @@ bool fwControlLoop()
         for (int i = 0; i < 4; i++)
         {
             if (motorsEnabled[i])
+            {
                 motorArr[i].esc->sendRaw11Bit(beacon);
+                motorArr[i].rpmFresh = false; // no telemetry is read on a beacon tick
+            }
         }
     }
     else
@@ -2165,21 +2195,6 @@ bool fwControlLoop()
 
     logData();
 
-    // Held off while the port is busy with a reply. Skipping a tick is free - the capture waits.
-    if (rpmLogger.armed() && SerialLock::tryHold())
-    {
-        const bool dumped = rpmLogger.dumpIfReady(motorsEnabled);
-        SerialLock::release();
-        if (dumped)
-        {
-            logger.info("RPM log dump complete, rebooting now as part of normal RPM logging - this "
-                        "is expected");
-            SerialLock::hold();
-            Serial.println("{\"evt\":\"rebooting\",\"reason\":\"rpmLog\"}");
-            Serial.flush();
-            rp2040.reboot();
-        }
-    }
     // update pusher driver
     pusher->update();
 
@@ -2340,7 +2355,7 @@ void resetFWControl()
     {
         if (motorsEnabled[i])
         {
-            motorArr[i].resetControl(deviceSettings.flywheelControl);
+            motorArr[i].resetControl(deviceSettings.flywheelControl, deviceSettings.EMAFilter);
         }
     }
 }
@@ -2513,10 +2528,38 @@ static void persistShotsWhenIdle(bool now = false)
     logger.info("Stored lifetime shots ", total);
 }
 
-// Ahead of a reboot the console asked for, which would drop what is still waiting to be saved.
-void flushShots()
+static const uint32_t STATS_SETTLE_MS = 5000;
+
+// Once the wheels have been stopped for 5 s, so a run of bursts costs one write, after it.
+static void persistStatsWhenIdle(bool now = false)
+{
+    static uint32_t busyAt_ms = 0;
+    if (blasterInUse() || !driveTrainStopped() || directMotorControlActive)
+    {
+        busyAt_ms = millis();
+        return;
+    }
+    if (!UsageStats::unsaved() || (!now && millis() - busyAt_ms < STATS_SETTLE_MS))
+        return;
+    if (!UsageStats::save())
+    {
+        busyAt_ms = millis(); // tried again after another settle, not every pass
+        logger.error("Could not store the usage stats");
+    }
+}
+
+void flushUsageRecords()
 {
     persistShotsWhenIdle(true);
+    persistStatsWhenIdle(true);
+}
+
+static void persistWhenIdle()
+{
+    persistFiringModeWhenIdle();
+    persistSpeedPotWhenIdle();
+    persistShotsWhenIdle();
+    persistStatsWhenIdle();
 }
 
 // One line at boot and every 3 s after, from core 1, the only core that writes to Serial. Stops
@@ -2548,9 +2591,7 @@ void loop1()
     if (!displayManager.hasDisplay())
     {
         serviceMenuButton();
-        persistFiringModeWhenIdle();
-        persistSpeedPotWhenIdle();
-        persistShotsWhenIdle();
+        persistWhenIdle();
         return;
     }
 
@@ -2563,14 +2604,12 @@ void loop1()
 
         if (serviceMenuButton())
         {
-            persistShotsWhenIdle(true); // the menu can reboot, and nothing is saved while it is open
+            flushUsageRecords(); // The menu can reboot and bypass the idle saves.
             runMenu();
             break; // menu closed - fall through and let loop1() re-enter fresh next tick
         }
 
-        persistFiringModeWhenIdle();
-        persistSpeedPotWhenIdle();
-        persistShotsWhenIdle();
+        persistWhenIdle();
 
         if (millis() - lastUpdated > 100 || updateRuntimeNow)
         {

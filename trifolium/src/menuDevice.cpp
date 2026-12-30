@@ -3,6 +3,7 @@
 #include "profileStore.h"
 #include "deviceStore.h"
 #include "hwDiag.h"
+#include "usageStats.h"
 #include "enumIds.h"
 #include "logoBitmaps.h"
 #include "CONFIGURATION.h" // MAX_RPM_LOG_LENGTH - the same ceiling startCapture() allocates against
@@ -76,10 +77,22 @@ static void aboutFired()
 }
 static ActionItem aboutItem("About", aboutFired);
 
+static void usageStatsFired()
+{
+    const UsageStats::Records r = UsageStats::records();
+    // 0 is no reading yet: no current-sense pin, or no ESC has reported a temperature.
+    const String current = r.maxCurrent_mv ? String(r.maxCurrent_mv) + "mV" : String("--");
+    const String temp = r.maxEscTemp_C ? String(r.maxEscTemp_C) + "C" : String("--");
+    showTrapdoor("Usage Stats\nPeak current: " + current + "\nPeak ESC temp: " + temp +
+                 "\nany press = back");
+}
+static ActionItem usageStatsItem("Usage Stats", usageStatsFired);
+
 static void rebootNow()
 {
     rebootReason = BootReason::MENU;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem rebootItem("Reboot", rebootNow);
@@ -92,6 +105,7 @@ static void resetEverythingConfirmed()
     DeviceStore::saveDeviceSettings(DeviceStore::factoryResetSettings());
     rebootReason = BootReason::MENU;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem resetEverythingConfirmItem("Yes, Reset", resetEverythingConfirmed);
@@ -105,6 +119,7 @@ static void escPassthroughFired()
     rebootPassthroughExit = BOOT_BTN_MENU;
     rebootReason = BootReason::TO_ESC_PASSTHROUGH;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem escPassthroughItem("ESC Passthrough", escPassthroughFired);
@@ -124,6 +139,7 @@ static void bootloaderFired()
     display.println("to leave this mode.");
     display.display();
     delay(200); // let the message actually reach the panel before execution halts
+    flushUsageRecords();
     rp2040.rebootToBootloader();
 }
 static ActionItem bootloaderItem("Bootloader", bootloaderFired);
@@ -282,8 +298,6 @@ static bool revPinWired()
 }
 static SecondsDisplayItem menuHoldTimeItem("Menu Hold Time", "device:menuButtonHoldTime_ms",
                                            &deviceSettings.menuButtonHoldTime_ms, 1000, 5000, 500);
-static NumericItem<int> voltageAvgWindowItem("Volt Avg Window", "device:voltageAveragingWindow",
-                                             &deviceSettings.voltageAveragingWindow, 1, 20, 1);
 static ToggleItem rpmShotCounterItem("RPM Shot Counter", "device:useRpmBaseShotCounter",
                                      &deviceSettings.useRpmBaseShotCounter);
 static NumericItem<uint16_t> goodRpmReadsItem("Good RPM Reads", "device:goodRpmShotReads",
@@ -298,15 +312,13 @@ static constexpr VisibilityTerm kUsesRpmShotCounterTerms[] = {
     {"device:useRpmBaseShotCounter", "true", false}};
 static constexpr VisibilityCondition kUsesRpmShotCounter = {kUsesRpmShotCounterTerms, 1};
 
-// The RPM capture: a rev fills a fixed-length buffer, dumps it as CSV and then reboots (main.cpp).
-// The toggle has an OLED row so that reboot-every-rev loop is escapable without a host.
 // Non-static: menuMotors.cpp puts this row in the Motors & PID submenu.
 ToggleItem rpmLoggingItem("RPM Logging", "device:useRpmLogging",
                                  &deviceSettings.useRpmLogging);
 // Samples, not milliseconds: record() runs once per control-loop tick. The ceiling is the same
 // constant startCapture() allocates against, so the schema publishes the real limit.
 static NumericItem<uint32_t> rpmLogLengthItem("Capture Samples", "device:rpmLogLength",
-                                              &deviceSettings.rpmLogLength, 100,
+                                              &deviceSettings.rpmLogLength, MIN_RPM_LOG_LENGTH,
                                               MAX_RPM_LOG_LENGTH, 100);
 static bool usesRpmLogging()
 {
@@ -503,6 +515,7 @@ static void resetDeviceConfirmed()
     DeviceStore::saveDeviceSettings(DeviceStore::factoryResetSettings());
     rebootReason = BootReason::MENU;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem resetDeviceConfirmItem("Yes, Reset", resetDeviceConfirmed);
@@ -572,6 +585,8 @@ static AdcPinItem batteryAdcPinItem("Battery ADC Pin", "device:batteryAdcPin",
                                     &deviceSettings.batteryAdcPin);
 static AdcPinItem speedPotPinItem("Speed Pot Pin", "device:speedPotPin",
                                   &deviceSettings.speedPotPin);
+static AdcPinItem currentAdcPinItem("Current ADC Pin", "device:currentAdcPin",
+                                    &deviceSettings.currentAdcPin);
 
 // Driven LOW at boot and again by the low-voltage cutoff, to cut power to the ESCs and the pusher.
 static PinItem escEnablePinItem("ESC Enable Pin", "device:escEnablePin",
@@ -647,17 +662,17 @@ static MenuItem* wiringItems[] = {&boardIdItem,            &wiringConfiguredItem
                                   &esc3PinItem,            &esc4PinItem,
                                   &i2cSdaPinItem,          &i2cSclPinItem,
                                   &batteryAdcPinItem,      &speedPotPinItem,
-                                  &escEnablePinItem,       &pusherFetPinItem,
-                                  &ledDataPinItem,         &safetyPinItem,
-                                  &triggerPinItem,         &revPinItem,
-                                  &menuButtonPinItem,      &cyclePinItem,
-                                  &dartPinItem,            &idlePinItem,
-                                  &select0PinItem,         &select1PinItem,
-                                  &select2PinItem,         &triggerPolarityItem,
-                                  &revPolarityItem,        &menuButtonPolarityItem,
-                                  &cyclePolarityItem,      &dartPolarityItem,
-                                  &idlePolarityItem,       &safetyPolarityItem,
-                                  &speedPotReversedItem};
+                                  &currentAdcPinItem,      &escEnablePinItem,
+                                  &pusherFetPinItem,       &ledDataPinItem,
+                                  &safetyPinItem,          &triggerPinItem,
+                                  &revPinItem,             &menuButtonPinItem,
+                                  &cyclePinItem,           &dartPinItem,
+                                  &idlePinItem,            &select0PinItem,
+                                  &select1PinItem,         &select2PinItem,
+                                  &triggerPolarityItem,    &revPolarityItem,
+                                  &menuButtonPolarityItem, &cyclePolarityItem,
+                                  &dartPolarityItem,       &idlePolarityItem,
+                                  &safetyPolarityItem,     &speedPotReversedItem};
 static SubmenuItem wiringSubmenu("Wiring", wiringItems,
                                  sizeof(wiringItems) / sizeof(wiringItems[0]));
 struct WiringSubmenuInit
@@ -678,9 +693,9 @@ static MenuItem* deviceItems[] = {
     &wiringSubmenu, &rebootSubmenu, &bootActionSubmenu, &displaySubmenu,
     &blasterNameItem, &ledWarningModeItem, &dualStageTriggerItem, &pusherDriveItem,
     &pusherEscChannelItem,
-    &debounceTimeItem, &menuHoldTimeItem, &voltageAvgWindowItem, &rpmShotCounterItem,
+    &debounceTimeItem, &menuHoldTimeItem, &rpmShotCounterItem,
     &goodRpmReadsItem, &rpmDropThresholdItem, &rpmLoggingSubmenu, &resetDeviceSubmenu,
-    &aboutItem,
+    &usageStatsItem, &aboutItem,
 };
 // Non-static: referenced by menu.cpp's Advanced submenu assembly.
 SubmenuItem deviceSubmenu("Device", deviceItems, 18);

@@ -54,6 +54,7 @@ void clearWiring(DeviceSettings& s)
     s.i2cSdaPin = PIN_NOT_USED;
     s.i2cSclPin = PIN_NOT_USED;
     s.batteryAdcPin = PIN_NOT_USED;
+    s.currentAdcPin = PIN_NOT_USED;
     s.escEnablePin = PIN_NOT_USED;
     s.speedPotPin = PIN_NOT_USED;
     s.menuButtonPin = PIN_NOT_USED;
@@ -109,6 +110,7 @@ DeviceSettings factoryResetSettings()
     s.i2cSdaPin = deviceSettings.i2cSdaPin;
     s.i2cSclPin = deviceSettings.i2cSclPin;
     s.batteryAdcPin = deviceSettings.batteryAdcPin;
+    s.currentAdcPin = deviceSettings.currentAdcPin;
     s.escEnablePin = deviceSettings.escEnablePin;
     s.speedPotPin = deviceSettings.speedPotPin;
     s.speedPotReversed = deviceSettings.speedPotReversed;
@@ -168,6 +170,7 @@ void toJson(const DeviceSettings& settings, JsonDocument& doc)
     doc["i2cSdaPin"] = settings.i2cSdaPin;
     doc["i2cSclPin"] = settings.i2cSclPin;
     doc["batteryAdcPin"] = settings.batteryAdcPin;
+    doc["currentAdcPin"] = settings.currentAdcPin;
     doc["escEnablePin"] = settings.escEnablePin;
     doc["speedPotPin"] = settings.speedPotPin;
     doc["speedPotReversed"] = settings.speedPotReversed;
@@ -225,7 +228,6 @@ void toJson(const DeviceSettings& settings, JsonDocument& doc)
     doc["dartWaitTimeout_ms"] = settings.dartWaitTimeout_ms;
     doc["minPushTime_ms"] = settings.minPushTime_ms;
     doc["revOnlyWithDart"] = settings.revOnlyWithDart;
-    doc["voltageAveragingWindow"] = settings.voltageAveragingWindow;
     doc["useRpmBaseShotCounter"] = settings.useRpmBaseShotCounter;
     doc["goodRpmShotReads"] = settings.goodRpmShotReads;
     doc["rpmDropThreshold"] = settings.rpmDropThreshold;
@@ -332,6 +334,7 @@ void fromJson(JsonDocument& doc, DeviceSettings& out, Source source)
     out.batteryAdcPin = doc["batteryAdcPin"] | out.batteryAdcPin;
     out.speedPotPin = doc["speedPotPin"] | out.speedPotPin;
     out.speedPotReversed = doc["speedPotReversed"] | out.speedPotReversed;
+    out.currentAdcPin = doc["currentAdcPin"] | out.currentAdcPin;
     out.escEnablePin = doc["escEnablePin"] | out.escEnablePin;
 
     out.hasDisplay = doc["hasDisplay"] | out.hasDisplay;
@@ -410,7 +413,6 @@ void fromJson(JsonDocument& doc, DeviceSettings& out, Source source)
     out.dartWaitTimeout_ms = doc["dartWaitTimeout_ms"] | out.dartWaitTimeout_ms;
     out.minPushTime_ms = doc["minPushTime_ms"] | out.minPushTime_ms;
     out.revOnlyWithDart = doc["revOnlyWithDart"] | out.revOnlyWithDart;
-    out.voltageAveragingWindow = doc["voltageAveragingWindow"] | out.voltageAveragingWindow;
     out.useRpmBaseShotCounter = doc["useRpmBaseShotCounter"] | out.useRpmBaseShotCounter;
     out.goodRpmShotReads = doc["goodRpmShotReads"] | out.goodRpmShotReads;
     out.rpmDropThreshold = doc["rpmDropThreshold"] | out.rpmDropThreshold;
@@ -432,7 +434,7 @@ void fromJson(JsonDocument& doc, DeviceSettings& out, Source source)
 
     out.useRpmLogging = doc["useRpmLogging"] | out.useRpmLogging;
     uint32_t requestedLength = doc["rpmLogLength"] | out.rpmLogLength;
-    out.rpmLogLength = min(requestedLength, MAX_RPM_LOG_LENGTH);
+    out.rpmLogLength = constrain(requestedLength, MIN_RPM_LOG_LENGTH, MAX_RPM_LOG_LENGTH);
 
     JsonArrayConst motorConfig = doc["motorConfig"];
     if (!motorConfig.isNull())

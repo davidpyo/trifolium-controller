@@ -1,16 +1,19 @@
+import { sleep } from "./sleep";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   OPEN_OPTIONS,
   SerialTransport,
   askUntilWhole,
   blasterPorts,
+  CaptureAssembler,
+  captureReport,
   configFrom,
   isReply,
   openOptionsFor,
-  rebootAnnouncement,
   repliesTo,
   serialApi,
   type SerialApi,
+  type Capture,
 } from "./transport";
 import { SerialPort as UsbSerialPort, serial as usbSerial } from "../vendor/web-serial-polyfill/dist/serial.js";
 import deviceJson from "../fixtures/device.json";
@@ -116,17 +119,46 @@ describe("repliesTo", () => {
   });
 });
 
-describe("rebootAnnouncement", () => {
-  it("names the reason a device gives for rebooting by itself", () => {
-    expect(rebootAnnouncement('{"evt":"rebooting","reason":"rpmLog"}')).toBe("rpmLog");
-    expect(rebootAnnouncement('{"evt":"rebooting"}')).toBe("");
+describe("captureReport", () => {
+  it("reads the report that closes a capture", () => {
+    expect(captureReport('{"evt":"rpmCapture","readyMs":178,"slowestMotor":3,"timedOut":false}')).toEqual(
+      { readyMs: 178, slowestMotor: 3, timedOut: false },
+    );
+    expect(captureReport('{"evt":"rpmCapture","readyMs":null,"slowestMotor":1,"timedOut":true}')).toEqual(
+      { readyMs: null, slowestMotor: 1, timedOut: true },
+    );
   });
 
-  it("ignores every other line, a rebooting ack included", () => {
-    expect(rebootAnnouncement('{"cmd":"REBOOT","ok":true,"rebooting":true}')).toBe(null);
-    expect(rebootAnnouncement('{"evt":"unconfigured"}')).toBe(null);
-    expect(rebootAnnouncement("16390,0,30000,7143,0.00,")).toBe(null);
-    expect(rebootAnnouncement('{"evt":"rebooting"')).toBe(null);
+  it("ignores every other line", () => {
+    expect(captureReport('{"evt":"unconfigured"}')).toBe(null);
+    expect(captureReport("16390,0,30000,7143,0.00,")).toBe(null);
+    expect(captureReport('{"evt":"rpmCapture","readyMs":17')).toBe(null);
+  });
+});
+
+describe("CaptureAssembler", () => {
+  it("hands over a capture's rows once its report arrives, past the chatter around them", () => {
+    const got: Capture[] = [];
+    const captures = new CaptureAssembler((capture) => got.push(capture));
+    const report = '{"evt":"rpmCapture","readyMs":178,"slowestMotor":1,"timedOut":false}';
+    const lines = [
+      "[info] revving",
+      "Voltage_mv,Motor 1,TargetRPM 1,Throttle 1,value 1,",
+      "16390,0,30000,1115,0.00,",
+      "[warn] from the other core",
+      "16380,812,30000,1999,0.00,",
+      report,
+      report,
+    ];
+    expect(lines.map((line) => captures.take(line))).toEqual([
+      false, true, true, false, true, true, false,
+    ]);
+    expect(got).toEqual([
+      {
+        csv: [lines[1], lines[2], lines[4]].join("\n"),
+        report: { readyMs: 178, slowestMotor: 1, timedOut: false },
+      },
+    ]);
   });
 });
 
@@ -331,5 +363,83 @@ describe("a reboot on Android", () => {
     expect(usb.picked).toBe(2); // the picker both times, never the disconnected device
     expect(transport.awaitingReconnect).toBe(false);
     expect(transport.connected).toBe(true);
+  });
+});
+
+vi.mock("./sleep");
+
+describe("SerialTransport over real streams", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * A blaster that answers each line within the write that carried it - the fastest a device can
+   * be, and the case a listener registered after the write misses.
+   */
+  const instantBlaster = (answer: (line: string) => string) => {
+    let device!: ReadableStreamDefaultController<Uint8Array>;
+    const port = {
+      readable: new ReadableStream<Uint8Array>({ start: (c) => void (device = c) }),
+      writable: new WritableStream<Uint8Array>({
+        write: (chunk) => {
+          const line = new TextDecoder().decode(chunk).trim();
+          device.enqueue(new TextEncoder().encode(`${answer(line)}\n`));
+        },
+      }),
+      open: async () => {},
+      close: async () => {},
+      getInfo: () => ({ usbVendorId: 0x2e8a, usbProductId: 0x000a }),
+    };
+    vi.stubGlobal("navigator", {
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0.0.0",
+      serial: { getPorts: async () => [port], requestPort: async () => port },
+    });
+  };
+
+  /** Holds a rev through `renewals` renewals against a blaster answering `answer`. */
+  async function heldRev(renewals: number, answer: (line: string) => string) {
+    const written: string[] = [];
+    instantBlaster((line) => {
+      written.push(line);
+      return answer(line);
+    });
+    const transport = new SerialTransport();
+    expect(await transport.connect()).toBe(true);
+    let lost: { why: string; revved: boolean } | null = null;
+    let release = () => {};
+    let left = renewals;
+    vi.mocked(sleep).mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 1)); // the reply's turn to arrive, as 100 ms gives it
+      if (--left === 0) release();
+    });
+    release = transport.holdRev(0b1010, (why, revved) => (lost = { why, revved }));
+    await new Promise((r) => setTimeout(r, 20));
+    await transport.disconnect();
+    return { written, lost: lost as { why: string; revved: boolean } | null };
+  }
+
+  it("holds with REV_HOLD, keeps the lease with REV_RENEW, and lets go with REV_RELEASE", async () => {
+    const ok = (line: string) => `{"cmd":"${line.split(" ")[0]}","ok":true,"index":10}`;
+    const { written, lost } = await heldRev(3, ok);
+    expect(written).toEqual(["REV_HOLD 10", "REV_RENEW", "REV_RENEW", "REV_RELEASE"]);
+    expect(lost).toBeNull();
+  });
+
+  it("loses the hold, saying why, when the blaster refuses to rev or ends the rev", async () => {
+    const safe = await heldRev(3, () => '{"cmd":"REV_HOLD","ok":false,"err":"SAFE"}');
+    expect(safe.lost).toEqual({ why: "SAFE", revved: false });
+    expect(safe.written).toEqual(["REV_HOLD 10", "REV_RELEASE"]);
+
+    const lapsed = await heldRev(3, (line) =>
+      line === "REV_RENEW"
+        ? '{"cmd":"REV_RENEW","ok":false,"err":"no rev held - the lease ran out or it was let go"}'
+        : '{"cmd":"REV_HOLD","ok":true,"index":10}',
+    );
+    expect(lapsed.lost).toEqual({
+      why: "no rev held - the lease ran out or it was let go",
+      revved: true,
+    });
+    expect(lapsed.written).toEqual(["REV_HOLD 10", "REV_RENEW", "REV_RELEASE"]);
   });
 });

@@ -91,6 +91,7 @@ static void resetProfileConfirmed()
     ProfileStore::resetProfile(activeProfileIndex);
     rebootReason = BootReason::MENU;
     delay(100);
+    flushUsageRecords();
     rp2040.reboot();
 }
 static ActionItem resetProfileConfirmItem("Yes, Reset", resetProfileConfirmed);

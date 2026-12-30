@@ -1,30 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
+  blankDamagedRows,
   extractRpmCsv,
   findTrailingFlatStart,
   niceStep,
   parseRpmCsv,
-  LOG_LINE_CAP,
   targetCrossings,
   trailingFlatCut,
-  wholeRows,
 } from "./parse";
 
-// A capture as it actually arrives: buried in device chatter, prefixed by the console's "(device) ",
-// and followed by more chatter.
+// A capture as a serial terminal shows it: buried in device chatter.
 const noise = [
-  "(device) Rev switch pressed",
-  "(device) activeProfileIndex: 0",
-  "(device) Voltage_mv,Motor 2,TargetRPM 2,Throttle 2,value 2,Motor 4,TargetRPM 4,Throttle 4,value 4,",
-  "(device) 16210,1000,32000,120,0,1010,32000,118,0",
-  "(device) 16180,5200,32000,900,3,5300,32000,890,4",
-  "(device) 16150,31900,32000,640,7,31950,32000,631,8",
-  "(device) Battery low, shutting down! 15990mv",
-  "(device) Select button pressed, firingMode 1",
+  "Rev switch pressed",
+  "activeProfileIndex: 0",
+  "Voltage_mv,Motor 2,TargetRPM 2,Throttle 2,value 2,Motor 4,TargetRPM 4,Throttle 4,value 4,",
+  "16210,1000,32000,120,0,1010,32000,118,0",
+  "16180,5200,32000,900,3,5300,32000,890,4",
+  "16150,31900,32000,640,7,31950,32000,631,8",
+  "Battery low, shutting down! 15990mv",
+  "Select button pressed, firingMode 1",
 ].join("\n");
 
 describe("extractRpmCsv", () => {
-  it("finds the block inside surrounding chatter and strips the prefix", () => {
+  it("finds the block inside surrounding chatter", () => {
     const csv = extractRpmCsv(noise);
     expect(csv).not.toBeNull();
     const lines = csv!.split("\n");
@@ -44,7 +42,7 @@ describe("extractRpmCsv", () => {
   });
 
   it("returns null when there is no header at all", () => {
-    expect(extractRpmCsv("(device) Rev switch pressed\n(device) 1,2,3,4")).toBeNull();
+    expect(extractRpmCsv("Rev switch pressed\n1,2,3,4")).toBeNull();
   });
 
   it("takes the newest of several captures in one log", () => {
@@ -74,7 +72,29 @@ describe("parseRpmCsv", () => {
   it("leaves voltage empty when the column is absent", () => {
     const log = parseRpmCsv("Motor 1,TargetRPM 1,Throttle 1,value 1,\n100,200,300,1");
     expect(log.voltage).toEqual([]);
+    expect(log.current).toEqual([]);
     expect(log.motors[0].rpm).toEqual([100]);
+  });
+
+  it("reads the ESC current column and the motors after it", () => {
+    const csv = extractRpmCsv(
+      "Voltage_mv,Current_mv,Motor 1,TargetRPM 1,Throttle 1,value 1,\n16200,412,100,200,300,1,",
+    )!;
+    const log = parseRpmCsv(csv);
+    expect(log.voltage).toEqual([16200]);
+    expect(log.current).toEqual([412]);
+    expect(log.motors[0].rpm).toEqual([100]);
+    expect(log.motors[0].targetRpm).toEqual([200]);
+  });
+
+  it("reads an empty RPM cell as a missing sample", () => {
+    const header = "Voltage_mv,Motor 1,TargetRPM 1,Throttle 1,value 1,Motor 3,TargetRPM 3,Throttle 3,value 3,";
+    const csv = extractRpmCsv(`${header}\n16200,,300,10,0.0,100,300,20,0.0,\n16200,90,300,10,0.0,,300,20,0.0,`)!;
+    expect(blankDamagedRows(csv)).toEqual({ csv, damaged: 0 });
+    const log = parseRpmCsv(csv);
+    expect(log.motors.map((m) => m.rpm)).toEqual([[NaN, 90], [100, NaN]]);
+    expect(log.motors[0].targetRpm).toEqual([300, 300]);
+    expect(log.motors[1].throttle).toEqual([20, 20]);
   });
 
   it("returns nothing for an unrecognisable header", () => {
@@ -93,23 +113,25 @@ const damaged = [
 ].join("\n");
 
 describe("a capture with rows that did not arrive whole", () => {
-  it("keeps the whole rows and counts the rest", () => {
-    const { csv, dropped } = wholeRows(extractRpmCsv(damaged)!);
-    expect(dropped).toBe(1);
-    expect(csv.split("\n")).toHaveLength(4); // the header and three whole rows
+  it("blanks the damaged rows and counts them", () => {
+    const { csv, damaged: count } = blankDamagedRows(extractRpmCsv(damaged)!);
+    expect(count).toBe(1);
+    const lines = damaged.split("\n");
+    expect(csv.split("\n")).toEqual([...lines.slice(0, 3), ",".repeat(17), lines[4]]);
+    expect(extractRpmCsv(csv)).toBe(csv); // a saved capture opens again with its gap
+    expect(blankDamagedRows(csv)).toEqual({ csv, damaged: 1 });
   });
 
   it("counts two rows run together as one damaged row", () => {
     const [header, a, b] = damaged.split("\n");
-    expect(wholeRows([header, a + b].join("\n")).dropped).toBe(1);
+    expect(blankDamagedRows([header, a + b].join("\n")).damaged).toBe(1);
   });
 
-  it("charts no drop where a row was damaged", () => {
-    const log = parseRpmCsv(extractRpmCsv(damaged)!);
-    expect(log.motors[0].rpm).toEqual([31968, 32094, 32034]);
-    expect(log.motors[1].rpm).toEqual([31823, 31985, 32040]);
-    expect(log.voltage).toEqual([16187, 16203, 16324]);
-    expect(log.motors.every((m) => m.rpm.length === 3 && m.throttle.length === 3)).toBe(true);
+  it("leaves a damaged row's samples missing, and the ones after it in place", () => {
+    const log = parseRpmCsv(blankDamagedRows(extractRpmCsv(damaged)!).csv);
+    expect(log.motors[0].rpm).toEqual([31968, 32094, NaN, 32034]);
+    expect(log.motors[3].throttle).toEqual([1234, 1241, NaN, 1243]);
+    expect(log.voltage).toEqual([16187, 16203, NaN, 16324]);
   });
 });
 
@@ -136,6 +158,17 @@ describe("findTrailingFlatStart", () => {
     expect(findTrailingFlatStart(values, 200, 0.02)).toBe(100);
   });
 
+  it("looks past missing samples in the tail", () => {
+    const values = [...Array(50).keys()].map((i) => i * 100).concat(Array(300).fill(5000));
+    for (let i = 60; i < values.length; i += 20) values[i] = NaN;
+    expect(findTrailingFlatStart(values, 200, 0.02)).toBe(50);
+  });
+
+  it("keeps a tail where the readings stop", () => {
+    const values = [...Array(50).keys()].map((i) => i * 100).concat(Array(300).fill(NaN));
+    expect(findTrailingFlatStart(values, 200, 0.02)).toBe(values.length);
+  });
+
   it("is a no-op on a series shorter than the minimum run", () => {
     expect(findTrailingFlatStart([1, 2, 3], 200, 0.02)).toBe(3);
   });
@@ -149,18 +182,24 @@ describe("trailingFlatCut", () => {
   // A held rev from the console can leave the first motor out. Its flat-from-the-start trace once
   // set the cut to 0 and charted nothing at all.
   it("is not decided by a motor that was never driven", () => {
-    expect(trailingFlatCut({ motors: [motor(1, still), motor(2, spun)], voltage: [] }, 200, 0.02))
+    expect(trailingFlatCut({ motors: [motor(1, still), motor(2, spun)], voltage: [], current: [] }, 200, 0.02))
+      .toBe(50);
+  });
+
+  it("is not decided by a motor with no readings", () => {
+    const silent = Array(350).fill(NaN);
+    expect(trailingFlatCut({ motors: [motor(1, silent), motor(2, spun)], voltage: [], current: [] }, 200, 0.02))
       .toBe(50);
   });
 
   it("cuts at the latest point any motor is still changing", () => {
     const later = [...Array(80).keys()].map((i) => i * 50).concat(Array(270).fill(4800));
-    expect(trailingFlatCut({ motors: [motor(1, spun), motor(2, later)], voltage: [] }, 200, 0.02))
+    expect(trailingFlatCut({ motors: [motor(1, spun), motor(2, later)], voltage: [], current: [] }, 200, 0.02))
       .toBe(80);
   });
 
   it("keeps a capture where every motor is flat whole", () => {
-    expect(trailingFlatCut({ motors: [motor(1, still), motor(2, still)], voltage: [] }, 200, 0.02))
+    expect(trailingFlatCut({ motors: [motor(1, still), motor(2, still)], voltage: [], current: [] }, 200, 0.02))
       .toBe(350);
   });
 });
@@ -174,48 +213,23 @@ describe("niceStep", () => {
   });
 });
 
-describe("a full-length capture survives the console's log buffer", () => {
-  /** One header plus `rows` data lines, the shape RpmLogger::dumpIfReady() writes. */
-  const capture = (rows: number): string[] => {
-    const lines = ["Voltage_mv,Motor 0,TargetRPM 0,Throttle 0,value 0,"];
-    for (let i = 0; i < rows; i++) lines.push(`7400,${30000 + i},30000,500,1.00,`);
-    return lines;
-  };
-
-  // MAX_RPM_LOG_LENGTH, and the default rpmLogLength - so this is the ordinary case, not the edge.
-  const FULL = 2000;
-
-  it("parses once the cap keeps the whole thing", () => {
-    const kept = capture(FULL).slice(-LOG_LINE_CAP);
-    const csv = extractRpmCsv(kept.join("\n"));
-    expect(csv).not.toBeNull();
-    expect(parseRpmCsv(csv!).motors[0].rpm).toHaveLength(FULL);
-  });
-
-  /**
-   * The bug this cap exists for. extractRpmCsv() finds the block by its header, so a buffer that
-   * holds only the tail of a capture yields nothing at all - "Take from device log" reported no
-   * capture on a device that had just dumped one perfectly.
-   */
-  it("finds nothing when the header has been evicted", () => {
-    expect(extractRpmCsv(capture(FULL).slice(-500).join("\n"))).toBeNull();
-  });
-
-  it("is sized above the firmware's ceiling, with room for surrounding chatter", () => {
-    expect(LOG_LINE_CAP).toBeGreaterThan(FULL + 1);
-  });
-});
-
 describe("when each motor first reached its target", () => {
   const log = (rpm: number[], targetRpm: number[]) => ({
     motors: [{ index: 0, rpm, targetRpm, throttle: rpm.map(() => 0) }],
     voltage: [],
+    current: [],
   });
 
   it("finds the first sample at or above target", () => {
     const [hit] = targetCrossings(log([0, 100, 200, 300], [300, 300, 300, 300]));
     expect(hit.sample).toBe(3);
     expect(hit.target).toBe(300);
+  });
+
+  it("looks past missing samples for the crossing and the peak", () => {
+    const [hit] = targetCrossings(log([0, NaN, 310, NaN, 320], [300, 300, 300, NaN, 300]));
+    expect(hit.sample).toBe(2);
+    expect(hit.peak).toBe(320);
   });
 
   it("counts reaching it exactly, not only overshooting", () => {

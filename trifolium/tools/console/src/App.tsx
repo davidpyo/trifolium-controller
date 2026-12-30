@@ -18,13 +18,26 @@ import {
 import { needsPresetPicker } from "./schema/wiring";
 import { diagramForBoardId } from "./schema/wiringDiagrams";
 import { buildPatch, getByKey, setByKey } from "./schema/keyPath";
-import {   ShotCount, walk, type BootStatus, type Schema, type SchemaNode } from "./schema/types";
+import {
+  ShotCount,
+  walk,
+  type BootStatus,
+  type Schema,
+  type SchemaNode,
+  type UsageStats,
+} from "./schema/types";
 import { resolveVisibility } from "./schema/visibility";
-import { configFrom, SerialTransport, TIMEOUT_SCHEMA_MS, type LogLine } from "./serial/transport";
+import {
+  configFrom,
+  SerialTransport,
+  TIMEOUT_SCHEMA_MS,
+  type Capture,
+  type LogLine,
+} from "./serial/transport";
 import { bundleFilename, buildBundle, checkBundle, diffKeys, downloadJson } from "./config/bundle";
 import { withBootRules } from "./schema/bootRules";
 import { blasterLoads, schemaMismatch, type Blaster } from "./config/blasters";
-import { LOG_LINE_CAP, extractRpmCsv } from "./rpm/parse";
+import { blankDamagedRows } from "./rpm/parse";
 import { compareVersions } from "./firmware/releases";
 import { applyLayout } from "./ui/applyLayout";
 import { listChanges, marksToRevert, sectionSummary, splitMark, type Change } from "./ui/changes";
@@ -43,7 +56,7 @@ import { ProfileBar } from "./ui/ProfileBar";
 import { ProfileCopyDialog } from "./ui/ProfileCopyDialog";
 import { RawJson } from "./ui/RawJson";
 import { ResetDialog, type ResetKind, type ResetPlan } from "./ui/ResetDialog";
-import { RpmLog } from "./ui/RpmLog";
+import { RpmLog, downloadCsv } from "./ui/RpmLog";
 import { FW_CONSOLE_CONTROLS, RevHold, type MotorsStatus, type RevHoldApi } from "./ui/RevHold";
 import { motorActionRows, useMotorActions, type Ack } from "./ui/MotorActions";
 import { RpmStages } from "./ui/RpmStages";
@@ -78,7 +91,7 @@ import { helpFor } from "./help/settings";
 import Switch from "@mui/material/Switch";
 import { Firmware } from "./ui/pages/Firmware";
 import { Maintenance } from "./ui/pages/Maintenance";
-import { Overview } from "./ui/pages/Overview";
+import { FW_USAGE_STATS, Overview } from "./ui/pages/Overview";
 
 // Real replies captured from a device, checked in so the whole form can be built and reviewed with
 // nothing plugged in. Replaced by live data on connect.
@@ -147,6 +160,9 @@ const OFFLINE_DEVICE = {
   ...fixtureDevice,
   ...(OFFLINE_PRESET?.wiring ?? {}),
 };
+
+/** The device log keeps the newest this many lines. */
+const LOG_LINES = 1000;
 
 /** Device keys edited on the Wiring page, whose edits count there rather than under Blaster. */
 const WIRING_KEYS = new Set([
@@ -233,11 +249,10 @@ export function App() {
   });
   const [dirty, setDirty] = React.useState<Set<string>>(new Set());
   const [log, setLog] = React.useState<LogLine[]>([]);
-  // Read when a capture's restart is over, which is several renders after its lines arrived.
-  const logRef = React.useRef(log);
-  logRef.current = log;
   /** The RPM capture page's box: held here so a finished capture lands in it from any page. */
   const [rpmText, setRpmText] = React.useState("");
+  /** Save CSV files: every finished capture downloads as it arrives, whichever page is open. */
+  const [autoSaveCaptures, setAutoSaveCaptures] = React.useState(true);
   // Open by default where there is room for five lines; folded on a phone.
   const [logOpen, setLogOpen] = React.useState<boolean>(
     () => remembered(LOG_KEY, onPhone() ? "folded" : "open") === "open",
@@ -278,6 +293,8 @@ export function App() {
   const [shots, setShots] = React.useState<ShotCount | null>(null);
   const [blasterNote, setBlasterNote] = React.useState<string | null>(null);
   const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
+  /** The connected device's DUMP_STATS. Null while offline, or from firmware without it. */
+  const [stats, setStats] = React.useState<UsageStats | null>(null);
   /** A reset the user picked, held until they type its word. Null when no dialog is open. */
   const [pendingReset, setPendingReset] = React.useState<ResetPlan | null>(null);
   /** The PICOBOOT flasher. Openable offline, for a board already sitting in its bootloader. */
@@ -288,12 +305,12 @@ export function App() {
   /** The last read found boot faults or a resolved pin conflict, which Overview explains. */
   const bootProblem = React.useRef(false);
 
-  // The transport is built once, so it reaches afterReboot() - rebuilt every render - through this.
-  const onRebooting = React.useRef<(reason: string) => void>(() => {});
+  // The transport is built once, so it reaches state - rebuilt every render - through this.
+  const onCapture = React.useRef<(capture: Capture) => void>(() => {});
   const transport = React.useMemo(
     () =>
       new SerialTransport({
-        onLog: (line) => setLog((prev) => [...prev.slice(-(LOG_LINE_CAP - 1)), line]),
+        onLog: (line) => setLog((prev) => [...prev.slice(-(LOG_LINES - 1)), line]),
         onDisconnect: () => {
           setLive(false);
           setWiringByHand(false); // a different device may need the picker
@@ -302,25 +319,22 @@ export function App() {
           // The draft stays: a restart drops the port too, and typing should outlast it.
           setShots(null);
           setBlasterNote(null);
+          setStats(null);
         },
-        onRebooting: (reason) => onRebooting.current(reason),
+        onCapture: (capture) => onCapture.current(capture),
       }),
     [],
   );
+  // A capture can arrive while any page is open.
+  onCapture.current = (capture) => {
+    setRpmText(capture.csv);
+    if (autoSaveCaptures) downloadCsv(blankDamagedRows(capture.csv).csv);
+    note("ok", "RPM capture finished.");
+  };
 
   const note = (kind: LogLine["kind"], text: string) =>
     setLog((prev) => [...prev, { kind, text, at: Date.now() }]);
 
-  // Only the device's own lines. Our "> COMMAND" echoes would break the contiguous-numeric-rows scan
-  // that finds a CSV capture.
-  const deviceLogText = React.useMemo(
-    () =>
-      log
-        .filter((l) => l.kind === "in")
-        .map((l) => l.text)
-        .join("\n"),
-    [log],
-  );
 
   /**
    * The schema as it applies to the values in the form right now.
@@ -427,6 +441,11 @@ export function App() {
     // can attach. A device too old to answer leaves it null, which reads as "nothing recorded".
     const bootStatus = await transport.request<BootStatus>("DUMP_BOOT");
     setBoot(bootStatus);
+    setStats(
+      compareVersions(next.fw, FW_USAGE_STATS) >= 0
+        ? await transport.request<UsageStats>("DUMP_STATS")
+        : null,
+    );
     bootProblem.current =
       (bootStatus?.configFaults?.length ?? 0) > 0 || (next.pinConflicts?.length ?? 0) > 0;
 
@@ -612,36 +631,18 @@ export function App() {
    * back as a USB mass-storage drive with no serial port at all, so there is nothing to reconnect
    * to and pretending otherwise would just time out.
    */
-  const afterReboot = async (label: string, capture = false) => {
+  const afterReboot = async (label: string) => {
     if ((await transport.reopenAfterReboot()) && (await transport.waitReady())) {
       setLive(true);
       if (await readSchemaAndValues()) note("ok", `${label} - device is back.`);
-      if (capture) loadCapture();
       return;
     }
     note("err", `${label}, but the device did not come back. Reconnect when it has restarted.`);
   };
-  onRebooting.current = (reason) =>
-    void afterReboot(
-      reason === "rpmLog" ? "RPM capture finished" : "The device restarted",
-      reason === "rpmLog",
-    );
-
-  /** The newest capture in the device log, into the RPM capture page. */
-  const loadCapture = () => {
-    const csv = extractRpmCsv(
-      logRef.current
-        .filter((l) => l.kind === "in")
-        .map((l) => l.text)
-        .join("\n"),
-    );
-    if (!csv) return;
-    setRpmText(csv);
-    note("ok", "The capture is on the RPM capture page.");
-  };
 
   // Connected to firmware that has the motor and rev commands.
   const consoleControls = live && compareVersions(schema.fw ?? "0", FW_CONSOLE_CONTROLS) >= 0;
+  const rpmCaptureSupported = compareVersions(schema.fw ?? "0", "2.4.0") >= 0;
   const runCommand = (command: string) => transport.request<NonNullable<Ack>>(command);
   const motorActions = useMotorActions(runCommand, (ok, text) => note(ok ? "ok" : "err", text));
   // Older firmware answers DUMP_SPLASH with raw bytes rather than a line, so it is not asked.
@@ -653,8 +654,11 @@ export function App() {
   }, [consoleControls, transport]);
   const revHoldApi: RevHoldApi = React.useMemo(
     () => ({
-      hold: (mask) => void transport.sendQuiet(`REV_HOLD ${mask}`),
-      release: () => void transport.sendQuiet("REV_RELEASE"),
+      hold: (mask, onLost) =>
+        transport.holdRev(mask, (why) => {
+          note("err", `Rev hold: ${why}`);
+          onLost();
+        }),
       status: () =>
         transport.request<MotorsStatus>("DUMP_MOTORS", undefined, { quiet: true }),
     }),
@@ -1608,6 +1612,7 @@ export function App() {
             live={live}
             schema={schema}
             boot={boot}
+            stats={stats}
             device={device}
             profiles={profiles}
             profileName={profileName}
@@ -1962,11 +1967,13 @@ export function App() {
                   schema={resolved}
                   device={device}
                   onEdit={onEdit}
-                  logText={deviceLogText}
                   capturing={getByKey(device, "device:useRpmLogging") === true}
                   text={rpmText}
                   onText={setRpmText}
-                  revHold={consoleControls ? <RevHold api={revHoldApi} live={live} /> : null}
+                  updateRequired={live && !rpmCaptureSupported}
+                  autoSave={autoSaveCaptures}
+                  onAutoSave={setAutoSaveCaptures}
+                  revHold={live && rpmCaptureSupported ? <RevHold api={revHoldApi} live={live} /> : null}
                 />
               </Box>
             </Panel>

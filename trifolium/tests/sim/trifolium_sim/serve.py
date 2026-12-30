@@ -45,7 +45,7 @@ ENUMERATION_S = 0.8  # after a reboot, how long before the port can be opened ag
 # a host's first retry - which would then find the old boot still answering. Matched only once the
 # line ends: running ahead from part of it would reboot before the rest was sent, leaving the host a
 # line that never ends.
-REBOOT_ANNOUNCED = re.compile(r'(?:"rebooting":true|"evt":"rebooting")[^\n]*\n')
+REBOOT_ANNOUNCED = re.compile(r'"rebooting":true[^\n]*\n')
 ANNOUNCED_REBOOT_MS = 2000  # how far to run ahead for it, in simulated time
 
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"

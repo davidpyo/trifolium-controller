@@ -10,6 +10,8 @@
 // replies are matched on that rather than on shape - see repliesTo().
 
 import { serial as usbSerial } from "../vendor/web-serial-polyfill/dist/serial.js";
+import { sleep } from "./sleep";
+import { isCaptureHeader, isCaptureRow } from "../rpm/parse";
 
 export type LogKind = "out" | "in" | "ok" | "err";
 
@@ -137,20 +139,67 @@ export const repliesTo = (command: string): ((line: string) => boolean) => {
 };
 
 /**
- * Why the device says it is about to reboot by itself, or null for any other line.
- *
- * A reboot a command asked for is acked with `rebooting`; one nobody asked for over serial - the RPM
- * log's, after its dump - is announced as `{"evt":"rebooting","reason":...}` instead.
+ * What the firmware's fire-ready test made of a capture's rev, printed after its rows: when it first
+ * passed in ms from the rev's start, the motor that got there last, and whether the rampup timeout
+ * ended the rev first. `readyMs` is null when the rev or the capture ended before the wheels were at
+ * speed.
  */
-export const rebootAnnouncement = (line: string): string | null => {
-  if (!line.startsWith("{") || !line.includes('"rebooting"')) return null;
+export interface CaptureReport {
+  readyMs: number | null;
+  slowestMotor: number | null;
+  timedOut: boolean;
+}
+
+/** An RPM capture as the device dumped it: the CSV, then the report. */
+export interface Capture {
+  csv: string;
+  report: CaptureReport;
+}
+
+/** The report closing a capture, or null for any other line. */
+export const captureReport = (line: string): CaptureReport | null => {
+  if (!line.startsWith('{"evt":"rpmCapture"')) return null;
   try {
-    const parsed = JSON.parse(line) as { evt?: unknown; reason?: unknown };
-    return parsed.evt === "rebooting" ? String(parsed.reason ?? "") : null;
+    const { readyMs, slowestMotor, timedOut } = JSON.parse(line) as CaptureReport;
+    return { readyMs, slowestMotor, timedOut };
   } catch {
     return null;
   }
 };
+
+/**
+ * Gathers each capture from its header to the report after its rows, and hands it over whole. Any
+ * other line in between - the other core's chatter - is left to the log.
+ */
+export class CaptureAssembler {
+  private lines: string[] | null = null;
+
+  constructor(private onCapture: (capture: Capture) => void) {}
+
+  /** Whether the line was a capture's. */
+  take(line: string): boolean {
+    if (isCaptureHeader(line)) {
+      this.lines = [line];
+      return true;
+    }
+    if (!this.lines) return false;
+    if (isCaptureRow(line)) {
+      this.lines.push(line);
+      return true;
+    }
+    const report = captureReport(line);
+    if (!report) return false;
+    this.onCapture({ csv: this.lines.join("\n"), report });
+    this.lines = null;
+    return true;
+  }
+
+  reset() {
+    this.lines = null;
+  }
+}
+
+const REV_RENEW_MS = 100;
 
 const WHOLE_ATTEMPTS = 3;
 
@@ -214,8 +263,8 @@ class LineBreakTransformer implements Transformer<string, string> {
 export interface TransportEvents {
   onLog?: (line: LogLine) => void;
   onDisconnect?: (reason: string) => void;
-  /** After an announced reboot has torn the connection down, keeping the port to reopen. */
-  onRebooting?: (reason: string) => void;
+  /** Each RPM capture, once its report has arrived. */
+  onCapture?: (capture: Capture) => void;
 }
 
 export class SerialTransport {
@@ -230,6 +279,7 @@ export class SerialTransport {
   private rebootedPort: Port | null = null;
   /** A reopen that only the user's Connect can finish: Android's permission ends with the reboot. */
   private reconnectWaiter: ((ok: boolean) => void) | null = null;
+  private captures = new CaptureAssembler((capture) => this.events.onCapture?.(capture));
 
   constructor(private events: TransportEvents = {}) {}
 
@@ -468,6 +518,7 @@ export class SerialTransport {
       this.reader = null;
       this.writer = null;
       this.port = null;
+      this.captures.reset();
       this.readableClosed = null;
       this.log("err", reason);
       this.events.onDisconnect?.(reason);
@@ -483,6 +534,8 @@ export class SerialTransport {
         if (done) break;
         const line = (value ?? "").trim();
         if (!line) continue;
+        // A capture goes to onCapture whole rather than into the log line by line.
+        if (this.captures.take(line)) continue;
 
         // Anything not claimed by a waiting caller is device chatter worth showing - except the acks
         // of a command sent quietly, which say only that it was taken again.
@@ -494,15 +547,6 @@ export class SerialTransport {
           resolve(line);
           return false;
         });
-
-        const reason = rebootAnnouncement(line);
-        if (reason !== null) {
-          // The same teardown a rebooting ack gets, so reopenAfterReboot() has the port to retry.
-          void this.disconnect("Device is rebooting.", true).then(() =>
-            this.events.onRebooting?.(reason),
-          );
-          return;
-        }
       }
     } catch {
       // Expected on disconnect() cancelling the reader, or the device rebooting mid-session.
@@ -614,6 +658,53 @@ export class SerialTransport {
       this.log("err", `Reply to ${command} is not valid JSON: ${(e as Error).message}`);
       return null;
     }
+  }
+
+  /**
+   * Revs the motors in `mask` until the returned function lets go: REV_HOLD, REV_RENEW every
+   * REV_RENEW_MS, then REV_RELEASE. The device lets go by itself when the renewals stop, so a closed
+   * tab or a dropped link lets go too, and it refuses a renewal once it has - so whether a rev is
+   * still up is the blaster's word, never a guess from the console's own clock, which a busy browser
+   * can hold up for longer than the lease. A refusal ends the hold and `onLost` hears why, and
+   * whether the blaster had revved at all.
+   */
+  holdRev(mask: number, onLost: (why: string, revved: boolean) => void): () => void {
+    let held = true;
+    const release = () => {
+      if (!held) return;
+      held = false;
+      if (this.writer) void this.sendQuiet("REV_RELEASE");
+    };
+    const lose = (why: string, revved: boolean) => {
+      if (!held) return;
+      release();
+      onLost(why, revved);
+    };
+    void (async () => {
+      let command = `REV_HOLD ${mask}`;
+      while (held) {
+        // Not awaited: the device lets go if a renewal is late, so the next one goes out on time
+        // whatever became of the last one's reply.
+        if (this.writer) {
+          const renewal = command === "REV_RENEW";
+          const reply = this.waitForLine(repliesTo(renewal ? command : "REV_HOLD"), TIMEOUT_SHORT_MS);
+          void this.sendQuiet(command);
+          void reply.then((line) => {
+            if (line === null) return;
+            let ack: CommandAck;
+            try {
+              ack = JSON.parse(line) as CommandAck;
+            } catch {
+              return; // garbled, so it says nothing either way; the next renewal's ack will
+            }
+            if (!ack.ok) lose(ack.err ?? "no reason given", renewal);
+          });
+        }
+        command = "REV_RENEW";
+        await sleep(REV_RENEW_MS);
+      }
+    })();
+    return release;
   }
 
   /** request(), asked again while the reply comes back garbled - see askUntilWhole(). */

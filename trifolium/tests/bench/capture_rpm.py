@@ -6,8 +6,7 @@
 
 A capture is the firmware's own RPM log. From the moment the wheels start to rev it records 2000
 control-loop samples - 2 s at 1 kHz - of each motor's RPM, target and throttle and the pack voltage,
-dumps them over serial and restarts the blaster. Everything a scenario shows has to happen in the
-2 s after a rev starts.
+then dumps them over serial. Everything a scenario shows has to happen in the 2 s after a rev starts.
 
 For each scenario the walk sets up the running profile, says what to do, and saves the dump. It
 changes only what the scenarios need - RPM logging, and in the running profile the fire modes,
@@ -32,7 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench_harness as H  # noqa: E402
 
 LOG_LENGTH = 2000  # the firmware's MAX_RPM_LOG_LENGTH
-HEADER_RE = re.compile(r"^Voltage_mv,(Motor \d+,TargetRPM \d+,Throttle \d+,value \d+,)+$")
+HEADER_RE = re.compile(r"^Voltage_mv,(Current_mv,)?(Motor \d+,TargetRPM \d+,Throttle \d+,value \d+,)+$")
 WAIT_FOR_ACTION_S = 120
 PIN_NOT_USED = 255
 
@@ -74,7 +73,7 @@ SCENARIOS = [
     Scenario("spindown", "Spin-down", "the coast-down rate, and the spindown ramp on the way down",
              "Tap REV for about half a second, then let go.",
              lambda p: {"dwellTime_ms": 0, "idleTime_ms": 0}, rev=True),
-    # One pull for three shots: a capture restarts at every rev that begins from idle, and a SEMI
+    # One pull for three shots: a new capture starts at every rev that begins from idle, and a SEMI
     # pull after a shot is one, so separate pulls would leave only the last.
     Scenario("shots", "Single shots",
              "RPM lost per dart, the delay from pusher to dip, recovery, and the shot counter",
@@ -97,9 +96,19 @@ def wait_armed(link, timeout=20.0):
     return False
 
 
+def wait_stopped(link, timeout=20.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = link.request("DUMP_MOTORS", "DUMP_MOTORS", window=2.0)
+        if status and all(not m["targetRPM"] and not m["motorRPM"]
+                          for m in status["motors"] if m["enabled"]):
+            return
+        time.sleep(0.2)
+    raise RuntimeError("The motors did not stop before the next capture")
+
+
 def read_capture(link):
-    """Waits for the person to act, then reads the dump: a header line and LOG_LENGTH rows. The
-    blaster restarts once it is sent, which can end the read."""
+    """Waits for the person to act, then reads the dump: a header line and LOG_LENGTH rows."""
     ser = link.ser
     ser.reset_input_buffer()
     deadline = time.time() + WAIT_FOR_ACTION_S
@@ -129,18 +138,25 @@ def summarise(header, rows):
     table = [r.rstrip(",").split(",") for r in rows]
     volts = [int(r[0]) / 1000 for r in table]
     lines = [f"pack {volts[0]:.2f} V at the start, {min(volts):.2f} V lowest"]
+    if cols[1] == "Current_mv":
+        current = [int(r[1]) for r in table]
+        lines.append(f"ESC current pin {current[0]} mV at the start, {max(current)} mV highest")
     for c, name in enumerate(cols):
         if not name.startswith("Motor "):
             continue
-        rpm = [int(r[c]) for r in table]
-        target = max(int(r[c + 1]) for r in table)
-        reach = next((i for i, v in enumerate(rpm) if target and v >= 0.97 * target), None)
         motor = f"motor {int(name.split()[1]) + 1}"
+        rpm = [(i, int(r[c])) for i, r in enumerate(table) if r[c]]  # empty: no reading that tick
+        if not rpm:
+            lines.append(f"{motor}: no RPM readings")
+            continue
+        peak = max(v for _, v in rpm)
+        target = max(int(r[c + 1]) for r in table)
+        reach = next((i for i, v in rpm if target and v >= 0.97 * target), None)
         if reach is None:
-            lines.append(f"{motor}: never within 3% of {target:,} (peak {max(rpm):,})")
+            lines.append(f"{motor}: never within 3% of {target:,} (peak {peak:,})")
         else:
-            lines.append(f"{motor}: within 3% of {target:,} at {reach} ms, peak {max(rpm):,}, "
-                         f"lowest after {min(rpm[reach:]):,}")
+            lines.append(f"{motor}: within 3% of {target:,} at {reach} ms, peak {peak:,}, "
+                         f"lowest after {min(v for i, v in rpm if i >= reach):,}")
     return lines
 
 
@@ -230,6 +246,7 @@ def main():
             while run <= opts.runs:
                 if not wait_armed(link):
                     print("  the ESCs did not arm - is the pack connected?")
+                wait_stopped(link)
                 print(f"\nRun {run} of {opts.runs} ({sc.name}): {action}")
                 header, rows = read_capture(link)
                 if header is None or len(rows) < LOG_LENGTH:
@@ -246,7 +263,6 @@ def main():
                     print(f"    {line}")
                 session["captures"].append({"scenario": sc.name, "run": run,
                                             "file": os.path.basename(path), "profile": payload})
-                link.reconnect(wait_gone=True)
                 run += 1
     except KeyboardInterrupt:
         print("\nstopped")

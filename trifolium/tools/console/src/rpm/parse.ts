@@ -1,12 +1,14 @@
-// Parsing the CSV that RpmLogger::dumpIfReady() writes (src/rpmLogger.h).
+// Parsing the CSV that RpmLogger::sendIfFull() writes (src/rpmLogger.h).
 //
 // Ported from tools/serial-config.html, which is proven against real captures. The shape is an
-// optional leading "Voltage_mv" column, then "Motor N,TargetRPM N,Throttle N,value N," repeated per
-// enabled motor, then one row per captured control-loop tick in the same column order.
+// optional leading "Voltage_mv" column, an optional "Current_mv" column after it, then
+// "Motor N,TargetRPM N,Throttle N,value N," repeated per enabled motor, then one row per captured
+// control-loop tick in the same column order. An RPM cell is empty on a tick with no reading.
 //
-// The log arrives interleaved with ordinary device chatter, so it has to be found inside a larger
-// blob of text rather than parsed from a clean file.
+// A pasted or dropped capture may come with the device chatter around it, so it has to be found
+// inside a larger blob of text rather than parsed from a clean file.
 
+/** Every series holds one value per row, NaN where its cell is empty, so an index is a tick. */
 export interface MotorSeries {
   index: number;
   rpm: number[];
@@ -18,37 +20,32 @@ export interface RpmLog {
   motors: MotorSeries[];
   /** Empty for captures taken before the voltage column existed. */
   voltage: number[];
+  /** The ESC current-sense pin, in mV. Empty when no currentAdcPin was set. */
+  current: number[];
 }
 
-/**
- * How many device lines the console's log must keep for a capture to remain readable.
- *
- * Sized here rather than in the log view, because it is this parser that imposes it: a capture is
- * one header line plus one row per sample, extractRpmCsv() finds the block by its *header*, and the
- * firmware's ceiling is 2000 samples. A smaller buffer keeps only the tail of a default-length
- * capture, the header having been evicted, so "Take from device log" can never work - which is
- * exactly how it failed on the bench. Keep this above the largest rpmLogLength the firmware allows.
- */
-export const LOG_LINE_CAP = 4000;
-
 // The Voltage_mv prefix is optional so older logs still parse.
-const HEADER_RE = /^(?:Voltage_mv,)?(?:Motor \d+,TargetRPM \d+,Throttle \d+,value \d+,?)+$/;
+const HEADER_RE = /^(?:Voltage_mv,(?:Current_mv,)?)?(?:Motor \d+,TargetRPM \d+,Throttle \d+,value \d+,?)+$/;
 const DATA_ROW_RE = /^[\d.\-,]+$/;
 
+/** A capture's first line, as the device prints it. */
+export const isCaptureHeader = (line: string): boolean => HEADER_RE.test(line);
+/** One of its rows. */
+export const isCaptureRow = (line: string): boolean => DATA_ROW_RE.test(line);
+
 /**
- * Pulls the CSV block out of arbitrary log text, stripping the console's "(device) " prefix. A log
- * that holds several captures gives the newest: each rev dumps one and restarts the blaster.
+ * Pulls the newest CSV block out of arbitrary log text.
  *
  * Returns null when there is no header with rows under it - a header alone is not a capture.
  */
 export function extractRpmCsv(rawText: string): string | null {
-  const lines = rawText.split(/\r?\n/).map((l) => l.replace(/^\s*\(device\)\s*/, "").trim());
+  const lines = rawText.split(/\r?\n/).map((l) => l.trim());
 
   for (let headerIdx = lines.length - 1; headerIdx >= 0; headerIdx--) {
-    if (!HEADER_RE.test(lines[headerIdx])) continue;
+    if (!isCaptureHeader(lines[headerIdx])) continue;
     const csv = [lines[headerIdx]];
     for (let i = headerIdx + 1; i < lines.length; i++) {
-      if (!DATA_ROW_RE.test(lines[i])) break;
+      if (!isCaptureRow(lines[i])) break;
       csv.push(lines[i]);
     }
     if (csv.length > 1) return csv.join("\n");
@@ -63,34 +60,41 @@ function fieldsOf(line: string): string[] {
 }
 
 /**
- * The capture with only the rows that arrived whole, and how many did not. A USB packet lost from
- * the dump takes the start of a row, or joins two; read by position, what is left puts one motor's
- * throttle in another's RPM column, which charts as a drop that never happened.
+ * The capture with each row that did not arrive whole emptied, and how many those were. A USB packet
+ * lost from the dump takes the start of a row, or joins two; read by position, what is left puts one
+ * motor's throttle in another's RPM column, which charts as a drop that never happened. A row already
+ * empty counts too: the device never sends one, so it is a damaged row from a saved capture.
  */
-export function wholeRows(csv: string): { csv: string; dropped: number } {
+export function blankDamagedRows(csv: string): { csv: string; damaged: number } {
   const [header, ...rows] = csv.split("\n");
   const width = fieldsOf(header).length;
-  const kept = rows.filter((row) => fieldsOf(row).length === width);
-  return { csv: [header, ...kept].join("\n"), dropped: rows.length - kept.length };
+  let damaged = 0;
+  const blanked = rows.map((row) => {
+    if (fieldsOf(row).length === width && /[^,]/.test(row)) return row;
+    damaged++;
+    return ",".repeat(width);
+  });
+  return { csv: [header, ...blanked].join("\n"), damaged };
 }
 
 /**
- * The "value" column (the PID integral) is read past but not returned - nothing charts it. A row
- * that did not arrive whole is skipped (see wholeRows()).
+ * The "value" column (the PID integral) is read past but not returned - nothing charts it. Every row
+ * has to be whole or blank (see blankDamagedRows()).
  */
 export function parseRpmCsv(text: string): RpmLog {
   const lines = text
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  if (!lines.length) return { motors: [], voltage: [] };
+  if (!lines.length) return { motors: [], voltage: [], current: [] };
 
   const headerCells = lines[0]
     .split(",")
     .map((c) => c.trim())
     .filter(Boolean);
   const hasVoltage = /^Voltage/i.test(headerCells[0] ?? "");
-  const base = hasVoltage ? 1 : 0;
+  const hasCurrent = hasVoltage && headerCells[1] === "Current_mv";
+  const base = hasVoltage ? (hasCurrent ? 2 : 1) : 0;
 
   const motors: MotorSeries[] = [];
   for (let i = base; i < headerCells.length; i += 4) {
@@ -98,28 +102,22 @@ export function parseRpmCsv(text: string): RpmLog {
     if (!m) continue;
     motors.push({ index: Number(m[1]), rpm: [], targetRpm: [], throttle: [] });
   }
-  if (!motors.length) return { motors: [], voltage: [] };
+  if (!motors.length) return { motors: [], voltage: [], current: [] };
 
   const voltage: number[] = [];
-  const width = fieldsOf(lines[0]).length;
+  const current: number[] = [];
   for (let r = 1; r < lines.length; r++) {
-    const cells = lines[r].split(",");
-    if (fieldsOf(lines[r]).length !== width) continue;
-    if (hasVoltage) {
-      const v = Number(cells[0]);
-      if (Number.isFinite(v)) voltage.push(v);
-    }
+    const cells = lines[r].split(",").map((c) => (c.trim() ? Number(c) : NaN));
+    if (hasVoltage) voltage.push(cells[0]);
+    if (hasCurrent) current.push(cells[1]);
     motors.forEach((motor, i) => {
       const col = base + i * 4;
-      const rpm = Number(cells[col]);
-      const target = Number(cells[col + 1]);
-      const throttle = Number(cells[col + 2]);
-      if (Number.isFinite(rpm)) motor.rpm.push(rpm);
-      if (Number.isFinite(target)) motor.targetRpm.push(target);
-      if (Number.isFinite(throttle)) motor.throttle.push(throttle);
+      motor.rpm.push(cells[col]);
+      motor.targetRpm.push(cells[col + 1]);
+      motor.throttle.push(cells[col + 2]);
     });
   }
-  return { motors, voltage };
+  return { motors, voltage, current };
 }
 
 /**
@@ -131,37 +129,41 @@ export function parseRpmCsv(text: string): RpmLog {
  * Scanning backward is the whole point. A mid-capture hold - a dwell, or a steady full-speed stretch
  * between shots - is exactly as flat as the idle tail, so a forward scan stops at the first one it
  * meets and discards everything after it, shots included.
+ *
+ * Missing samples do not count toward minRun, so a wheel whose readings stop is not trimmed as flat.
  */
 export function findTrailingFlatStart(values: number[], minRun: number, jitterPct: number): number {
   if (values.length <= minRun) return values.length;
   let min = Infinity;
   let max = -Infinity;
   let sum = 0;
+  let readings = 0;
   let i = values.length - 1;
   for (; i >= 0; i--) {
     const v = values[i];
-    if (!Number.isFinite(v)) break;
+    if (!Number.isFinite(v)) continue;
     const nextMin = Math.min(min, v);
     const nextMax = Math.max(max, v);
     const nextSum = sum + v;
-    const ref = Math.abs(nextSum / (values.length - i)) || 1;
+    const ref = Math.abs(nextSum / (readings + 1)) || 1;
     if ((nextMax - nextMin) / ref > jitterPct) break;
     min = nextMin;
     max = nextMax;
     sum = nextSum;
+    readings++;
   }
-  const start = i + 1;
-  return values.length - start >= minRun ? start : values.length;
+  return readings >= minRun ? i + 1 : values.length;
 }
 
 /**
  * Where to cut a capture's flat tail: the latest point any motor is still changing, so one that was
- * never driven - flat from its first sample - does not cut the others away with it. A capture where
- * every motor is flat is kept whole.
+ * never driven - flat from its first sample - or sent too few readings to judge does not cut the
+ * others away with it. A capture where every motor is flat is kept whole.
  */
 export function trailingFlatCut(log: RpmLog, minRun: number, jitterPct: number): number {
   const length = log.motors[0]?.rpm.length ?? 0;
-  const cut = Math.max(0, ...log.motors.map((m) => findTrailingFlatStart(m.rpm, minRun, jitterPct)));
+  const read = log.motors.filter((m) => m.rpm.filter(Number.isFinite).length >= minRun);
+  const cut = Math.max(0, ...read.map((m) => findTrailingFlatStart(m.rpm, minRun, jitterPct)));
   return cut > 0 ? cut : length;
 }
 

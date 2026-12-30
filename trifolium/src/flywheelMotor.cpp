@@ -1,4 +1,5 @@
 #include "flywheelMotor.h"
+#include "usageStats.h"
 #include <PIO_DShot.h>
 
 FlywheelMotor::FlywheelMotor(Motor* config) : m_config(config) {}
@@ -13,7 +14,10 @@ void FlywheelMotor::sendThrottle(int32_t value)
     esc->sendThrottle(value);
 }
 
-void FlywheelMotor::resetControl(flywheelControlType_t mode)
+// Spin-down and idle read RPM straight, past motorRPMFilter, so it still holds the last rev's
+// speed. Each mode's filter starts from the current reading instead, or the first ticks of the next
+// rev see a wheel that has long since slowed.
+void FlywheelMotor::resetControl(flywheelControlType_t mode, uint8_t EMAFilter)
 {
     firstCrossing = false;
     PIDErrorPrior = 1;
@@ -22,9 +26,11 @@ void FlywheelMotor::resetControl(flywheelControlType_t mode)
     case PID_CONTROL:
         PIDOutput = 0;
         PIDIntegral = 0; // stop reset PID
+        motorRPMFilter = motorRPM * ((uint32_t{1} << EMAFilter) - 1); // the EMA's steady state
         break;
     case TBH_CONTROL:
-        PIDIntegral = 0; // reset TBH to target RPM value
+        PIDIntegral = 0;          // reset TBH to target RPM value
+        motorRPMFilter = motorRPM; // TBH's last valid reading
         break;
     }
 }
@@ -32,6 +38,7 @@ void FlywheelMotor::resetControl(flywheelControlType_t mode)
 bool FlywheelMotor::readTelemetry(uint32_t& erpmOut)
 {
     pollsSinceErpm++;
+    rpmFresh = false;
     uint32_t value;
     switch (esc->getTelemetryPacket(&value))
     {
@@ -39,6 +46,7 @@ bool FlywheelMotor::readTelemetry(uint32_t& erpmOut)
         erpmOut = value;
         telemetryErpmSeen = true;
         pollsSinceErpm = 0;
+        rpmFresh = true;
         return true;
     case BidirDshotTelemetryType::VOLTAGE:
         telemetryVoltageRaw = value;
@@ -51,6 +59,7 @@ bool FlywheelMotor::readTelemetry(uint32_t& erpmOut)
     case BidirDshotTelemetryType::TEMPERATURE:
         telemetryTempRaw = value;
         telemetryTempSeen = true;
+        UsageStats::recordEscTemp(value);
         break;
     case BidirDshotTelemetryType::STRESS:
         telemetryStressRaw = value;
@@ -86,6 +95,7 @@ void FlywheelMotor::refreshFilteredRpm(uint8_t EMAFilter, uint32_t half, int bat
     {
         // assign to last valid filtered rpm reading
         motorRPMRaw = motorRPM;
+        rpmFresh = false;
     }
     // do some filtering
     motorRPMFilter += motorRPMRaw;
@@ -160,6 +170,7 @@ void FlywheelMotor::updateTBH(int32_t batteryVoltage_mv, flywheelState_t flywhee
         {
             // assign to last valid filtered rpm reading
             motorRPM = motorRPMFilter;
+            rpmFresh = false;
         }
         motorRPMFilter = motorRPM;
     }

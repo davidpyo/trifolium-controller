@@ -6,7 +6,7 @@ Open it at **[davidpyo.github.io/trifolium-controller](https://davidpyo.github.i
 
 Press **Connect** and pick the blaster from the port list your browser offers. The browser remembers it, so from then on Connect goes straight to it while it is the only blaster plugged in. For a different blaster, or to choose between two plugged in at once, press **Choose Device**.
 
-On Android there is only **Connect**, and the phone asks for permission every time, including after the blaster restarts. A write that needs a restart, a **Restart** or an RPM capture therefore stops at that point, and the log asks you to press **Connect** to carry on. Press it, allow the blaster, and the console finishes what it was doing.
+On Android there is only **Connect**, and the phone asks for permission every time, including after the blaster restarts. A write that needs a restart or a **Restart** therefore stops at that point, and the log asks you to press **Connect** to carry on. Press it, allow the blaster, and the console finishes what it was doing.
 
 > **Browser support.** Chrome, Edge or Opera on desktop, Chrome on Android over a USB cable, or Firefox 151 or newer. Safari, and every browser on an iPhone, cannot reach the blaster. Flashing firmware additionally needs Chrome or Edge, or Chrome on Android. Close any other serial monitor first, since only one program can hold the port at a time.
 
@@ -18,7 +18,7 @@ The pages are in the sidebar. On a phone the main four are tabs along the bottom
 
 | Page | What it does |
 |---|---|
-| **Overview** | The blaster at a glance: name, board, firmware and battery, the three profiles, what the last boot reported, and backups. |
+| **Overview** | The blaster at a glance: name, board, firmware and battery, [usage stats](Device#general), the three profiles, what the last boot reported, and backups. |
 | **Profiles** | RPM targets, dwell and idle, spindown, and the fire mode list, for whichever of the 3 profile slots you pick at the top. |
 | **Blaster settings** | Everything shared across profiles: motors and PID, solenoid timing, battery, display, debounce, shot counting, and on firmware 2.3.0 and later the [boot rules](Device#boot-actions) and each motor's [Test, Normal and Reversed](Motors-and-PID) buttons. |
 | **Wiring** | Which pin each thing is on, with a diagram of your board where one has been drawn. Also where pin conflicts are reported, and where you change board. |
@@ -86,14 +86,14 @@ Settings survive a flash: they live in the board's own storage, not the firmware
 
 ## RPM captures
 
-The **RPM capture** page takes you through it in three steps:
+Capturing from the blaster requires firmware 2.4.0 or later. The **RPM capture** page takes you through it in three steps:
 
 1. Turn on **RPM Logging** and write it. It is a saved setting, also on the OLED under Motors & PID, and it stays on until you turn it off.
-2. Rev the blaster. Each rev records a capture; the blaster then prints it and restarts, and the console reconnects. On firmware 2.3.0 and later you can also rev it from the page: hold **Hold to rev**, with the motors to spin ticked. It revs only while the button is held down. Letting go, moving off the button, switching to another window or tab, or the connection dropping all stop it within a third of a second. It is off while the blaster's menu is open or it is in SAFE, and there is no fire button: a dart only goes if you pull the trigger yourself, and not at all with some motors unticked.
-3. The capture charts by itself as the console reconnects, from any page, and the newest one if the log holds several. **Take from device log** reads it again. You can also open a `.csv` file, paste one in, or drop one on the page.
+2. Rev the blaster. The blaster starts a capture when you rev and sends it once full. You can also rev it from the page: hold **Hold to rev**, with the motors to spin ticked. It revs only while the button is held down. Letting go, moving off the button, switching to another window or tab, or the connection dropping all stop it within a third of a second. It is off while the blaster's menu is open or it is in SAFE, and there is no fire button: a dart only goes if you pull the trigger yourself, and not at all with some motors unticked.
+3. The console charts each capture as it arrives, even if you are on another page. With **Save CSV files** ticked, the default, each capture also downloads as `rpm-capture-<date>_<time>.csv`. You can also open a `.csv` file, paste one in, or drop one on the page.
 
-Flywheel RPM and pack voltage go on separate axes, so a 300 mV sag under load is visible rather than a flat line against a 16 V rail, and the horizontal axis is real milliseconds rather than sample numbers.
+Flywheel RPM and pack voltage go on separate axes, so a 300 mV sag under load is visible rather than a flat line against a 16 V rail, and the horizontal axis is real milliseconds rather than sample numbers. A second chart underneath holds each motor's throttle and, with a **Current ADC Pin** wired, the ESC's current-sense output in mV. A motor's commanded lines (target, throttle) are its colour at half strength. Where readings are missing for up to 5 ms, a straight line joins the ones on either side; a longer gap breaks the line.
 
 The table underneath reports, per motor, the target, the time it took to reach it, and how far past it the motor went.
 
-Turn RPM Logging off for normal use: it allocates a buffer on every rev and restarts the blaster after each capture.
+A rev that starts while the blaster is sending a capture goes unrecorded.

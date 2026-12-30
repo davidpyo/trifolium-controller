@@ -22,6 +22,7 @@ inline uint32_t targetLoopTime_us = 1000;
 inline bool printTelemetry = false; // output printing - mirrors deviceSettings.printTelemetry
 
 // RPM logging is controlled by deviceSettings.useRpmLogging/rpmLogLength (Serial-only)
+inline const uint32_t MIN_RPM_LOG_LENGTH = 100;
 inline const uint32_t MAX_RPM_LOG_LENGTH = 2000;
 
 inline const char* const kDefaultProfileNames[3] = {"Low", "Medium", "High"};
@@ -60,6 +61,7 @@ inline const DeviceSettings kDefaultDeviceSettings = {
     .i2cSdaPin = PIN_NOT_USED,
     .i2cSclPin = PIN_NOT_USED,
     .batteryAdcPin = PIN_NOT_USED,
+    .currentAdcPin = PIN_NOT_USED,
     .escEnablePin = PIN_NOT_USED,
     .speedPotPin = PIN_NOT_USED,
     .speedPotReversed = false,
@@ -120,7 +122,6 @@ inline const DeviceSettings kDefaultDeviceSettings = {
     .dartWaitTimeout_ms = 1000,
     .minPushTime_ms = 8,
     .revOnlyWithDart = false,
-    .voltageAveragingWindow = 5,
     .useRpmBaseShotCounter = true,
     .goodRpmShotReads = 5,
     .rpmDropThreshold = 200,

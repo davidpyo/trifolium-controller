@@ -18,7 +18,9 @@ def stored(b):
 def armed(b, total=None):
     if total is not None:
         b.flash_put(SHOT_SECTORS[0], shot_sector(shot_record(1, total)))
-    return armed_v12(b, PER_PUSH, display=False)
+    armed_v12(b, PER_PUSH, display=False)
+    b.analog(26, 0)  # a current-sense reading would save a peak, one more flash write
+    return b
 
 
 def shots(b):
