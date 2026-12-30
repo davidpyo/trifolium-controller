@@ -2175,7 +2175,10 @@ bool fwControlLoop()
         for (int i = 0; i < 4; i++)
         {
             if (motorsEnabled[i])
+            {
                 motorArr[i].esc->sendRaw11Bit(beacon);
+                motorArr[i].rpmFresh = false; // no telemetry is read on a beacon tick
+            }
         }
     }
     else
