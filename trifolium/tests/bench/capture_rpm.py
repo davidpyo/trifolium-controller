@@ -144,15 +144,19 @@ def summarise(header, rows):
     for c, name in enumerate(cols):
         if not name.startswith("Motor "):
             continue
-        rpm = [int(r[c]) for r in table]
-        target = max(int(r[c + 1]) for r in table)
-        reach = next((i for i, v in enumerate(rpm) if target and v >= 0.97 * target), None)
         motor = f"motor {int(name.split()[1]) + 1}"
+        rpm = [(i, int(r[c])) for i, r in enumerate(table) if r[c]]  # empty: no reading that tick
+        if not rpm:
+            lines.append(f"{motor}: no RPM readings")
+            continue
+        peak = max(v for _, v in rpm)
+        target = max(int(r[c + 1]) for r in table)
+        reach = next((i for i, v in rpm if target and v >= 0.97 * target), None)
         if reach is None:
-            lines.append(f"{motor}: never within 3% of {target:,} (peak {max(rpm):,})")
+            lines.append(f"{motor}: never within 3% of {target:,} (peak {peak:,})")
         else:
-            lines.append(f"{motor}: within 3% of {target:,} at {reach} ms, peak {max(rpm):,}, "
-                         f"lowest after {min(rpm[reach:]):,}")
+            lines.append(f"{motor}: within 3% of {target:,} at {reach} ms, peak {peak:,}, "
+                         f"lowest after {min(v for i, v in rpm if i >= reach):,}")
     return lines
 
 

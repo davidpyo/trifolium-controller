@@ -153,6 +153,25 @@ def test_an_rpm_log_captures_the_rev_then_prints_it_and_when_the_wheels_were_rea
     assert len(b.history) == boots
 
 
+@pytest.mark.parametrize("control", ["pid", "tbh"])
+def test_an_rpm_log_leaves_the_rpm_cell_empty_on_a_tick_with_no_usable_reading(blaster, control):
+    b = armed_v12(blaster, {"useRpmLogging": True, "rpmLogLength": 150, "currentAdcPin": 255,
+                            "flywheelControl": control}, display=False)
+    mark = len(b.transcript)
+    b.press("rev")
+    b.run_ms(50)
+    for reply in ({"corrupt": True}, {"edt": "temperature", "value": 40}, {"erpm": 2_000_000}):
+        b.esc_reply(1, **reply)
+        b.run_ms(20)
+    assert b.run_until(lambda: '"evt":"rpmCapture"' in b.transcript[mark:], 1000)
+    log = b.transcript[mark:]
+    lines = log[log.index("Voltage_mv,Motor 1,"):].splitlines()[1:151]
+    rows = [line.split(",") for line in lines]
+    assert sum(row[1] == "" for row in rows) == 3
+    assert all(row[5] for row in rows)  # motor 3's readings all arrived
+    assert all(cell for row in rows for cell in row[2:5])
+
+
 def test_an_rpm_log_leaves_out_the_current_column_when_no_pin_reads_it(blaster):
     b = armed_v12(blaster, {"useRpmLogging": True, "rpmLogLength": 150, "currentAdcPin": 255},
                   display=False)

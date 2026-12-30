@@ -13,6 +13,7 @@ class FlywheelMotor
     uint32_t revRPM = 0;         // target RPM to rev up to for the active firing mode
     uint32_t targetRPM = 0;      // current target RPM (ramps/dwells/idles toward this)
     uint32_t motorRPM = 0;       // filtered/last-known-good RPM reading
+    bool rpmFresh = false;       // motorRPM comes from this tick's reading, not one held over
     uint32_t motorRPMRaw = 0;    // raw RPM reading before filtering (PID_CONTROL only)
     uint32_t motorRPMFilter = 0; // PID: the EMA accumulator. TBH: the last valid reading
     int32_t PIDError = 0;

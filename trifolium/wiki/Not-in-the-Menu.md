@@ -45,7 +45,7 @@ Only ceilings remain, and none of them is a per-blaster choice:
 
 ## Reading an RPM capture
 
-A capture is CSV: a `Voltage_mv` column, a `Current_mv` column when a Current ADC Pin is wired, then `Motor N, TargetRPM N, Throttle N, value N` repeated per enabled motor, one row per control-loop tick.
+A capture is CSV: a `Voltage_mv` column, a `Current_mv` column when a Current ADC Pin is wired, then `Motor N, TargetRPM N, Throttle N, value N` repeated per enabled motor, one row per control-loop tick. The `Motor N` cell, its RPM, is empty on a tick that brought no usable reading from the ESC.
 
 After the rows, a JSON line with `"evt":"rpmCapture"` reports `readyMs` (milliseconds from rev start to firing speed, or `null` if the capture ends first), `slowestMotor` (the last motor short of firing speed, or `null`) and `timedOut` (whether the rampup timeout ended the rev).
 

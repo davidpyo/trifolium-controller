@@ -82,7 +82,8 @@ class RpmLogger
         {
             if (motors_[i])
             {
-                rpmCache_[cacheIndex_][i] = motorArr[i].motorRPM;
+                rpmCache_[cacheIndex_][i] =
+                    motorArr[i].rpmFresh ? motorArr[i].motorRPM : kNoReading;
                 targetRpmCache_[cacheIndex_][i] = motorArr[i].targetRPM; // mostly for reference
                 throttleCache_[cacheIndex_][i] = (int16_t)(motorArr[i].PIDOutput);
                 valueCache_[cacheIndex_][i] = motorArr[i].PIDIntegral;
@@ -119,10 +120,12 @@ class RpmLogger
             {
                 if (motors_[j])
                 {
+                    char rpmStr[11] = "";
+                    if (rpmCache_[i][j] != kNoReading)
+                        snprintf(rpmStr, sizeof(rpmStr), "%lu", (unsigned long)rpmCache_[i][j]);
                     char valueStr[10];
                     dtostrf(valueCache_[i][j], 1, 2, valueStr);
-                    len += snprintf(rowBuf + len, sizeof(rowBuf) - len, "%lu,%lu,%d,%s,",
-                                    (unsigned long)rpmCache_[i][j],
+                    len += snprintf(rowBuf + len, sizeof(rowBuf) - len, "%s,%lu,%d,%s,", rpmStr,
                                     (unsigned long)targetRpmCache_[i][j], throttleCache_[i][j],
                                     valueStr);
                 }
@@ -150,6 +153,8 @@ class RpmLogger
     bool recording() const { return state_ == State::Recording; }
 
   private:
+    static constexpr uint32_t kNoReading = UINT32_MAX; // in rpmCache_, sent as an empty cell
+
     enum class State : uint8_t
     {
         Idle,

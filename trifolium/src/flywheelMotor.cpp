@@ -38,6 +38,7 @@ void FlywheelMotor::resetControl(flywheelControlType_t mode, uint8_t EMAFilter)
 bool FlywheelMotor::readTelemetry(uint32_t& erpmOut)
 {
     pollsSinceErpm++;
+    rpmFresh = false;
     uint32_t value;
     switch (esc->getTelemetryPacket(&value))
     {
@@ -45,6 +46,7 @@ bool FlywheelMotor::readTelemetry(uint32_t& erpmOut)
         erpmOut = value;
         telemetryErpmSeen = true;
         pollsSinceErpm = 0;
+        rpmFresh = true;
         return true;
     case BidirDshotTelemetryType::VOLTAGE:
         telemetryVoltageRaw = value;
@@ -93,6 +95,7 @@ void FlywheelMotor::refreshFilteredRpm(uint8_t EMAFilter, uint32_t half, int bat
     {
         // assign to last valid filtered rpm reading
         motorRPMRaw = motorRPM;
+        rpmFresh = false;
     }
     // do some filtering
     motorRPMFilter += motorRPMRaw;
@@ -167,6 +170,7 @@ void FlywheelMotor::updateTBH(int32_t batteryVoltage_mv, flywheelState_t flywhee
         {
             // assign to last valid filtered rpm reading
             motorRPM = motorRPMFilter;
+            rpmFresh = false;
         }
         motorRPMFilter = motorRPM;
     }
