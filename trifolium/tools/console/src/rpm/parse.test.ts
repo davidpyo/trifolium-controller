@@ -119,6 +119,7 @@ describe("a capture with rows that did not arrive whole", () => {
     const lines = damaged.split("\n");
     expect(csv.split("\n")).toEqual([...lines.slice(0, 3), ",".repeat(17), lines[4]]);
     expect(extractRpmCsv(csv)).toBe(csv); // a saved capture opens again with its gap
+    expect(blankDamagedRows(csv)).toEqual({ csv, damaged: 1 });
   });
 
   it("counts two rows run together as one damaged row", () => {
@@ -182,6 +183,12 @@ describe("trailingFlatCut", () => {
   // set the cut to 0 and charted nothing at all.
   it("is not decided by a motor that was never driven", () => {
     expect(trailingFlatCut({ motors: [motor(1, still), motor(2, spun)], voltage: [], current: [] }, 200, 0.02))
+      .toBe(50);
+  });
+
+  it("is not decided by a motor with no readings", () => {
+    const silent = Array(350).fill(NaN);
+    expect(trailingFlatCut({ motors: [motor(1, silent), motor(2, spun)], voltage: [], current: [] }, 200, 0.02))
       .toBe(50);
   });
 

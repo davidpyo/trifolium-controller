@@ -62,14 +62,15 @@ function fieldsOf(line: string): string[] {
 /**
  * The capture with each row that did not arrive whole emptied, and how many those were. A USB packet
  * lost from the dump takes the start of a row, or joins two; read by position, what is left puts one
- * motor's throttle in another's RPM column, which charts as a drop that never happened.
+ * motor's throttle in another's RPM column, which charts as a drop that never happened. A row already
+ * empty counts too: the device never sends one, so it is a damaged row from a saved capture.
  */
 export function blankDamagedRows(csv: string): { csv: string; damaged: number } {
   const [header, ...rows] = csv.split("\n");
   const width = fieldsOf(header).length;
   let damaged = 0;
   const blanked = rows.map((row) => {
-    if (fieldsOf(row).length === width) return row;
+    if (fieldsOf(row).length === width && /[^,]/.test(row)) return row;
     damaged++;
     return ",".repeat(width);
   });
@@ -156,12 +157,13 @@ export function findTrailingFlatStart(values: number[], minRun: number, jitterPc
 
 /**
  * Where to cut a capture's flat tail: the latest point any motor is still changing, so one that was
- * never driven - flat from its first sample - does not cut the others away with it. A capture where
- * every motor is flat is kept whole.
+ * never driven - flat from its first sample - or sent too few readings to judge does not cut the
+ * others away with it. A capture where every motor is flat is kept whole.
  */
 export function trailingFlatCut(log: RpmLog, minRun: number, jitterPct: number): number {
   const length = log.motors[0]?.rpm.length ?? 0;
-  const cut = Math.max(0, ...log.motors.map((m) => findTrailingFlatStart(m.rpm, minRun, jitterPct)));
+  const read = log.motors.filter((m) => m.rpm.filter(Number.isFinite).length >= minRun);
+  const cut = Math.max(0, ...read.map((m) => findTrailingFlatStart(m.rpm, minRun, jitterPct)));
   return cut > 0 ? cut : length;
 }
 
